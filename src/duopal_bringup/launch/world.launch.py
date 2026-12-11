@@ -44,6 +44,8 @@ def generate_launch_description():
         DeclareLaunchArgument('render_engine', default_value='ogre2'),
         OpaqueFunction(function=_setup),
         Node(package='ros_gz_bridge', executable='parameter_bridge',
-             arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'],
+             arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock',
+                        '/model/glass_panel/pose@geometry_msgs/msg/PoseArray[ignition.msgs.Pose_V'],
+             remappings=[('/model/glass_panel/pose', '/glass_panel/pose')],
              output='screen'),
     ])

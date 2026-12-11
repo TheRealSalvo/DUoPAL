@@ -3,7 +3,7 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, GroupAction, OpaqueFunction,
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction, OpaqueFunction,
                             RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch_ros.actions import Node, PushRosNamespace
@@ -30,6 +30,15 @@ CAMERA = [('head_front_camera/camera_info', 'camera_info', 'CameraInfo'),
 ROS_TYPES = {'CameraInfo': 'sensor_msgs/msg/CameraInfo', 'Image': 'sensor_msgs/msg/Image',
              'PointCloudPacked': 'sensor_msgs/msg/PointCloud2',
              'LaserScan': 'sensor_msgs/msg/LaserScan', 'IMU': 'sensor_msgs/msg/Imu'}
+
+
+def panel_entries(ns):
+    def entry(name, ros_type, gz_type, direction):
+        return {'ros_topic_name': f'panel/{name}', 'gz_topic_name': f'/{ns}/panel/{name}',
+                'ros_type_name': ros_type, 'gz_type_name': gz_type, 'direction': direction}
+    empty = ('std_msgs/msg/Empty', 'ignition.msgs.Empty')
+    return [entry('attach', *empty, 'ROS_TO_GZ'), entry('detach', *empty, 'ROS_TO_GZ'),
+            entry('state', 'std_msgs/msg/String', 'ignition.msgs.StringMsg', 'GZ_TO_ROS')]
 
 
 def bridge_entries(ns, base_type, camera):
@@ -72,15 +81,20 @@ def _setup(context, *args, **kwargs):
     camera = lc('camera').lower() == 'true'
 
     arm_cmd = lc('arm_cmd')
+    detachable = None
+    if lc('detachable').lower() == 'true':
+        detachable = {'child_model': lc('child_model'), 'child_link': lc('child_link')}
     if arm_cmd == 'effort':
         urdf = render_tiago(ns, base_type=base_type, arm_cmd='effort', arm_damping=2.0,
-                            wrist_damping=0.5, arm_friction=0.0)
+                            wrist_damping=0.5, arm_friction=0.0,
+                            detachable=detachable)
     else:
-        urdf = render_tiago(ns, base_type=base_type)
+        urdf = render_tiago(ns, base_type=base_type, detachable=detachable)
     names = controllers(arm_cmd)
     bridge_file = f'/tmp/{ns}_bridge.yaml'
     with open(bridge_file, 'w') as f:
-        yaml.safe_dump(bridge_entries(ns, base_type, camera), f)
+        yaml.safe_dump(bridge_entries(ns, base_type, camera)
+                       + (panel_entries(ns) if detachable else []), f)
     files = controller_files(ns, names)
 
     tf_remap = [('tf', '/tf'), ('tf_static', '/tf_static')]
@@ -101,11 +115,18 @@ def _setup(context, *args, **kwargs):
                 for n in names]
     handlers = [RegisterEventHandler(OnProcessExit(target_action=prev, on_exit=[nxt]))
                 for prev, nxt in zip([create] + spawners, spawners)]
+    if detachable:
+        release = ExecuteProcess(
+            cmd=['ros2', 'topic', 'pub', '-r', '50', '-t', '150', f'/{ns}/panel/detach',
+                 'std_msgs/msg/Empty', '{}'], output='screen')
+        handlers.append(release)
     return [GroupAction([PushRosNamespace(ns), rsp, bridge, create] + handlers)]
 
 
 def generate_launch_description():
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
-            ('base_type', 'pmb2'), ('arm_cmd', 'position'), ('camera', 'true')]
+            ('base_type', 'pmb2'), ('arm_cmd', 'position'), ('camera', 'true'),
+            ('detachable', 'false'), ('child_model', 'glass_panel'),
+            ('child_link', 'panel_link')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])

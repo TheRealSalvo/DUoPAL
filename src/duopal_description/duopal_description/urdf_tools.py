@@ -88,8 +88,22 @@ def _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction):
                         ci.set('name', 'effort')
 
 
+def _add_detachable(root, ns, parent_link, child_model, child_link):
+    gz = ET.SubElement(root, 'gazebo')
+    plugin = ET.SubElement(gz, 'plugin', {
+        'filename': 'ignition-gazebo-detachable-joint-system',
+        'name': 'ignition::gazebo::systems::DetachableJoint'})
+    for tag, text in (('parent_link', parent_link), ('child_model', child_model),
+                      ('child_link', child_link),
+                      ('attach_topic', f'/{ns}/panel/attach'),
+                      ('detach_topic', f'/{ns}/panel/detach'),
+                      ('output_topic', f'/{ns}/panel/state'),
+                      ('suppress_child_warning', 'true')):
+        ET.SubElement(plugin, tag).text = text
+
+
 def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
-                 wrist_damping=None, arm_friction=None, cm_params=None):
+                 wrist_damping=None, arm_friction=None, cm_params=None, detachable=None):
     if cm_params is None:
         cm_params = os.path.join(
             get_package_share_directory('duopal_description'),
@@ -102,6 +116,9 @@ def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
     _patch_control_plugin(root, ns, cm_params)
     _patch_sensors(root, ns)
     _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
+    if detachable:
+        _add_detachable(root, ns, 'wrist_ft_link', detachable['child_model'],
+                        detachable['child_link'])
     return ET.tostring(root, encoding='unicode')
 
 
