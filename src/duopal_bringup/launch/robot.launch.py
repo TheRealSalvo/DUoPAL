@@ -120,7 +120,9 @@ def _setup(context, *args, **kwargs):
             cmd=['ros2', 'topic', 'pub', '-r', '50', '-t', '150', f'/{ns}/panel/detach',
                  'std_msgs/msg/Empty', '{}'], output='screen')
         handlers.append(release)
-    return [GroupAction([PushRosNamespace(ns), rsp, bridge, create] + handlers)]
+    ft = Node(package='duopal_coordination', executable='ft_processor', output='screen',
+              parameters=[{'use_sim_time': True}])
+    return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, create] + handlers)]
 
 
 def generate_launch_description():

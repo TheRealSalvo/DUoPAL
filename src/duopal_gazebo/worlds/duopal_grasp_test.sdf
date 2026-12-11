@@ -43,12 +43,12 @@
     <include>
       <name>panel_stand</name>
       <uri>model://panel_stand</uri>
-      <pose>1.16 0 0 0 0 0</pose>
+      <pose>1.34 0 0 0 0 0</pose>
     </include>
     <include>
       <name>glass_panel</name>
       <uri>model://glass_panel</uri>
-      <pose>1.16 0 0.756 0 0 0</pose>
+      <pose>1.34 0 0.756 0 0 0</pose>
     </include>
   </world>
 </sdf>
