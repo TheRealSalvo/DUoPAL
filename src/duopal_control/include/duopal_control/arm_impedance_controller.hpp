@@ -17,6 +17,8 @@
 
 #include <array>
 #include <atomic>
+#include <deque>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <vector>
@@ -112,6 +114,11 @@ private:
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_handle_;
 
   ArmModel model_;
+  realtime_tools::RealtimeBuffer<ArmModel::Dynamics *> dynamics_buf_;
+  std::deque<std::unique_ptr<ArmModel::Dynamics>> retired_;
+  std::mutex payload_mutex_;
+  double payload_mass_ = 0.0;
+  Eigen::Vector3d payload_com_ = Eigen::Vector3d::Zero();
   Vec7 effort_limit_, q_lower_, q_upper_, q_rest_, gravity_;
   Mat67 jac_;
 

@@ -18,9 +18,9 @@ CONFIG_FILE = {n: 'arm_impedance_controllers' for n in EFFORT_ARM}
 
 
 def controllers(arm_cmd):
-    if arm_cmd == 'effort':
-        return EFFORT_ARM + COMMON_CONTROLLERS
-    return ['arm_controller'] + COMMON_CONTROLLERS
+    first, rest = COMMON_CONTROLLERS[0], COMMON_CONTROLLERS[1:]
+    arm = EFFORT_ARM if arm_cmd == 'effort' else ['arm_controller']
+    return [first] + arm + rest
 
 LASER = {'pmb2': ['scan_raw'], 'omni_base': ['scan_front_raw', 'scan_rear_raw']}
 CAMERA = [('head_front_camera/camera_info', 'camera_info', 'CameraInfo'),

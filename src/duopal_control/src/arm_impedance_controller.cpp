@@ -95,6 +95,8 @@ CallbackReturn ArmImpedanceController::on_init()
     auto_declare<double>("min_duration", 0.05);
     auto_declare<double>("gain_scale", 1.0);
     auto_declare<bool>("gravity_compensation", true);
+    auto_declare<double>("payload_mass", 0.0);
+    auto_declare<std::vector<double>>("payload_com", {0.0, 0.0, 0.0});
     auto_declare<double>("state_rate", 100.0);
     auto_declare<double>("description_timeout", 30.0);
   } catch (const std::exception & e) {
@@ -173,6 +175,16 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
     RCLCPP_ERROR(node->get_logger(), "model: %s", error.c_str());
     return CallbackReturn::FAILURE;
   }
+  payload_mass_ = node->get_parameter("payload_mass").as_double();
+  const auto com = node->get_parameter("payload_com").as_double_array();
+  if (com.size() != 3) {
+    RCLCPP_ERROR(node->get_logger(), "payload_com must have 3 elements");
+    return CallbackReturn::FAILURE;
+  }
+  payload_com_ = Eigen::Vector3d(com[0], com[1], com[2]);
+  retired_.clear();
+  retired_.push_back(model_.make_dynamics(payload_mass_, payload_com_));
+  dynamics_buf_.writeFromNonRT(retired_.back().get());
   effort_limit_ = model_.effort_limit();
   q_lower_ = model_.lower();
   q_upper_ = model_.upper();
@@ -249,6 +261,49 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
             result.successful = false;
             result.reason = "gravity_compensation must be a bool";
           }
+        } else if (p.get_name() == "payload_mass" || p.get_name() == "payload_com") {
+          double mass = 0.0;
+          std::vector<double> com;
+          {
+            std::lock_guard<std::mutex> lock(payload_mutex_);
+            mass = payload_mass_;
+            com = {payload_com_.x(), payload_com_.y(), payload_com_.z()};
+          }
+          if (p.get_name() == "payload_mass") {
+            if (p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+              mass = p.as_double();
+            } else if (p.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+              mass = static_cast<double>(p.as_int());
+            } else {
+              result.successful = false;
+              result.reason = "payload_mass must be a number";
+              continue;
+            }
+            if (mass < 0.0) {
+              result.successful = false;
+              result.reason = "payload_mass must be non-negative";
+              continue;
+            }
+          } else {
+            if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY ||
+              p.as_double_array().size() != 3)
+            {
+              result.successful = false;
+              result.reason = "payload_com must be a double array of 3 elements";
+              continue;
+            }
+            com = p.as_double_array();
+          }
+          const Eigen::Vector3d c(com[0], com[1], com[2]);
+          auto dynamics = model_.make_dynamics(mass, c);
+          std::lock_guard<std::mutex> lock(payload_mutex_);
+          payload_mass_ = mass;
+          payload_com_ = c;
+          dynamics_buf_.writeFromNonRT(dynamics.get());
+          retired_.push_back(std::move(dynamics));
+          while (retired_.size() > 16) {
+            retired_.pop_front();
+          }
         }
       }
       return result;
@@ -314,6 +369,7 @@ CallbackReturn ArmImpedanceController::on_activate(const rclcpp_lifecycle::State
   }
   Vec7 q, dq;
   read_state(q, dq);
+  RCLCPP_INFO(get_node()->get_logger(), "activated, max |q| = %.4f rad", q.cwiseAbs().maxCoeff());
   q_ref_ = q;
   dq_ref_.setZero();
   q_rest_ = q;
@@ -438,6 +494,7 @@ controller_interface::return_type ArmImpedanceController::update(
 {
   Vec7 q, dq, tau;
   read_state(q, dq);
+  model_.use_dynamics(*dynamics_buf_.readFromRT());
 
   if (cartesian_) {
     const auto * goal = cart_goal_buf_.readFromRT();

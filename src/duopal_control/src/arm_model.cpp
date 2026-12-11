@@ -49,20 +49,57 @@ bool ArmModel::init(
     upper_(i) = joint->limits->upper;
   }
 
-  dyn_ = std::make_unique<KDL::ChainDynParam>(chain_, KDL::Vector(0.0, 0.0, -9.81));
+  tip_inertia_ = chain_.segments.back().getInertia();
+  for (const auto & finger : {"gripper_left_finger_link", "gripper_right_finger_link"}) {
+    const auto it = tree.getSegment(finger);
+    if (it == tree.getSegments().end()) {
+      continue;
+    }
+    KDL::Chain to_finger;
+    if (!tree.getChain(tip, finger, to_finger)) {
+      error = std::string("no chain from '") + tip + "' to '" + finger + "'";
+      return false;
+    }
+    KDL::ChainFkSolverPos_recursive fk(to_finger);
+    KDL::JntArray zero(to_finger.getNrOfJoints());
+    KDL::Frame tip_to_finger;
+    fk.JntToCart(zero, tip_to_finger);
+    tip_inertia_ = tip_inertia_ + tip_to_finger * it->second.segment.getInertia();
+  }
+  nominal_ = make_dynamics(0.0, Eigen::Vector3d::Zero());
+  active_ = nominal_.get();
   fk_ = std::make_unique<KDL::ChainFkSolverPos_recursive>(chain_);
   jac_ = std::make_unique<KDL::ChainJntToJacSolver>(chain_);
   q_ = KDL::JntArray(kNj);
-  g_ = KDL::JntArray(kNj);
   J_ = KDL::Jacobian(kNj);
   return true;
 }
 
+std::unique_ptr<ArmModel::Dynamics> ArmModel::make_dynamics(
+  double mass, const Eigen::Vector3d & com) const
+{
+  auto d = std::make_unique<Dynamics>();
+  KDL::RigidBodyInertia inertia = tip_inertia_;
+  if (mass > 0.0) {
+    inertia = inertia + KDL::RigidBodyInertia(mass, KDL::Vector(com.x(), com.y(), com.z()));
+  }
+  for (size_t i = 0; i + 1 < chain_.segments.size(); ++i) {
+    d->chain.addSegment(chain_.segments[i]);
+  }
+  const auto & last = chain_.segments.back();
+  d->chain.addSegment(
+    KDL::Segment(last.getName(), last.getJoint(), last.getFrameToTip(), inertia));
+  d->dyn = std::make_unique<KDL::ChainDynParam>(d->chain, KDL::Vector(0.0, 0.0, -9.81));
+  d->q = KDL::JntArray(kNj);
+  d->g = KDL::JntArray(kNj);
+  return d;
+}
+
 void ArmModel::gravity(const Vec7 & q, Vec7 & g)
 {
-  q_.data = q;
-  dyn_->JntToGravity(q_, g_);
-  g = g_.data;
+  active_->q.data = q;
+  active_->dyn->JntToGravity(active_->q, active_->g);
+  g = active_->g.data;
 }
 
 void ArmModel::forward(const Vec7 & q, KDL::Frame & frame)
