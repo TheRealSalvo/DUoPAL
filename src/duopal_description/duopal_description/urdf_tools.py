@@ -1,0 +1,126 @@
+import argparse
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+import xacro
+from ament_index_python.packages import get_package_share_directory
+
+ARM_JOINTS = [f'arm_{i}_joint' for i in range(1, 8)]
+ARM_GROUP = ARM_JOINTS[:4]
+WRIST_GROUP = ARM_JOINTS[4:]
+
+XACRO_ARGS = {
+    'arm_type': 'tiago-arm',
+    'end_effector': 'pal-gripper',
+    'ft_sensor': 'schunk-ft',
+    'wrist_model': 'wrist-2017',
+    'camera_model': 'orbbec-astra',
+    'laser_model': 'sick-571',
+    'has_screen': 'False',
+    'use_sim_time': 'True',
+    'is_public_sim': 'True',
+    'gazebo_version': 'gazebo',
+    'calibration_tool': 'False',
+}
+
+
+def _set_text(parent, tag, text):
+    el = parent.find(tag)
+    if el is None:
+        el = ET.SubElement(parent, tag)
+    el.text = text
+    return el
+
+
+def _prefix(ns, value):
+    value = value.strip().lstrip('/')
+    return value if value.startswith(ns + '/') else f'{ns}/{value}'
+
+
+def _patch_control_plugin(root, ns, cm_params):
+    for plugin in root.iter('plugin'):
+        if 'GazeboSimROS2ControlPlugin' not in (plugin.get('name') or ''):
+            continue
+        ros = plugin.find('ros')
+        if ros is None:
+            ros = ET.SubElement(plugin, 'ros')
+        _set_text(ros, 'namespace', f'/{ns}')
+        _set_text(plugin, 'parameters', cm_params)
+
+
+def _patch_sensors(root, ns):
+    for gz in root.iter('gazebo'):
+        ref = gz.get('reference')
+        for sensor in gz.findall('sensor'):
+            topic = sensor.find('topic')
+            if sensor.get('type') == 'force_torque':
+                _set_text(sensor, 'topic', f'{ns}/wrist_ft')
+            elif topic is not None and topic.text:
+                topic.text = _prefix(ns, topic.text)
+            for tag in ('gz_frame_id', 'ignition_frame_id'):
+                fid = sensor.find(tag)
+                if fid is not None and fid.text:
+                    fid.text = _prefix(ns, fid.text)
+            if sensor.get('type') == 'imu' and ref:
+                _set_text(sensor, 'gz_frame_id', f'{ns}/{ref}')
+
+
+def _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction):
+    for joint in root.findall('joint'):
+        name = joint.get('name')
+        if name not in ARM_JOINTS:
+            continue
+        dyn = joint.find('dynamics')
+        if dyn is None:
+            dyn = ET.SubElement(joint, 'dynamics')
+        damping = arm_damping if name in ARM_GROUP else wrist_damping
+        if damping is not None:
+            dyn.set('damping', str(damping))
+        if arm_friction is not None:
+            dyn.set('friction', str(arm_friction))
+    if arm_cmd == 'effort':
+        for rc in root.iter('ros2_control'):
+            for joint in rc.findall('joint'):
+                if joint.get('name') in ARM_JOINTS:
+                    for ci in joint.findall('command_interface'):
+                        ci.set('name', 'effort')
+
+
+def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
+                 wrist_damping=None, arm_friction=None, cm_params=None):
+    if cm_params is None:
+        cm_params = os.path.join(
+            get_package_share_directory('duopal_description'),
+            'config', 'controller_manager.yaml')
+    path = os.path.join(get_package_share_directory('tiago_description'),
+                        'robots', 'tiago.urdf.xacro')
+    mappings = dict(XACRO_ARGS, base_type=base_type)
+    urdf = xacro.process_file(path, mappings=mappings).toxml()
+    root = ET.fromstring(urdf)
+    _patch_control_plugin(root, ns, cm_params)
+    _patch_sensors(root, ns)
+    _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
+    return ET.tostring(root, encoding='unicode')
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--ns', required=True)
+    p.add_argument('--base', default='pmb2')
+    p.add_argument('--arm-cmd', default='position')
+    args = p.parse_args()
+    urdf = render_tiago(args.ns, args.base, args.arm_cmd)
+    tmp = f'/tmp/render_{args.ns}.urdf'
+    with open(tmp, 'w') as f:
+        f.write(urdf)
+    res = subprocess.run(['ign', 'sdf', '-p', tmp], capture_output=True, text=True)
+    if res.returncode != 0:
+        sys.stderr.write(res.stdout + res.stderr)
+        sys.exit(res.returncode)
+    print(urdf)
+
+
+if __name__ == '__main__':
+    main()
