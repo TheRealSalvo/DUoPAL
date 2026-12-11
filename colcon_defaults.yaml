@@ -1,0 +1,4 @@
+build:
+  symlink-install: true
+  cmake-args:
+    - -DBUILD_TESTING=OFF
