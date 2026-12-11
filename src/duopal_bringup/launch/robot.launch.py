@@ -82,10 +82,11 @@ def _setup(context, *args, **kwargs):
     spawners = [Node(package='controller_manager', executable='spawner', output='screen',
                      namespace=ns,
                      arguments=[n, '-c', 'controller_manager', '--controller-manager-timeout',
-                                '120', '--param-file', files[n]])
+                                '120', '--service-call-timeout', '60', '--param-file', files[n]])
                 for n in CONTROLLERS]
-    after_spawn = RegisterEventHandler(OnProcessExit(target_action=create, on_exit=spawners))
-    return [GroupAction([PushRosNamespace(ns), rsp, bridge, create, after_spawn])]
+    handlers = [RegisterEventHandler(OnProcessExit(target_action=prev, on_exit=[nxt]))
+                for prev, nxt in zip([create] + spawners, spawners)]
+    return [GroupAction([PushRosNamespace(ns), rsp, bridge, create] + handlers)]
 
 
 def generate_launch_description():
