@@ -1,0 +1,9 @@
+std_msgs/Header header
+string mode
+float64[] q
+float64[] dq
+float64[] q_ref
+float64[] tau
+geometry_msgs/Pose ee_pose
+geometry_msgs/Pose ee_pose_ref
+uint32 clamp_count

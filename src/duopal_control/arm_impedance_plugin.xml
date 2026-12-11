@@ -1,0 +1,7 @@
+<library path="duopal_control">
+  <class name="duopal_control/ArmImpedanceController" type="duopal_control::ArmImpedanceController" base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Torque controller for the TIAGo arm with gravity compensation, joint and Cartesian impedance.
+    </description>
+  </class>
+</library>

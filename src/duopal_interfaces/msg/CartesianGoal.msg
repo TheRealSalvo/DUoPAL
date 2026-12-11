@@ -1,0 +1,2 @@
+geometry_msgs/PoseStamped pose
+builtin_interfaces/Duration duration
