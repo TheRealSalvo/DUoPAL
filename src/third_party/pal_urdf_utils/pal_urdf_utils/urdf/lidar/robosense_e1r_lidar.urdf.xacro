@@ -1,0 +1,80 @@
+<?xml version="1.0"?>
+<!-- 
+  Copyright (c) 2026 PAL Robotics S.L. All rights reserved.
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+ -->
+<robot xmlns:xacro="http://ros.org/wiki/xacro">
+
+  <xacro:include filename="$(find pal_urdf_utils)/urdf/lidar/robosense_e1r_lidar.gazebo.xacro" />
+
+  <xacro:macro name="robosense_e1r_lidar" params="name parent *origin topic_ns:=lidar update_rate:=10 h_samples:=192 v_samples:=144">
+
+    <link name="${name}_link" type="lidar">
+      <!-- Mass from the E1R manual: 330 g +/- 20 g (LiDAR only). Centre of mass and inertia
+           computed from robosense_e1r.stl assuming uniform density, so they are an
+           approximation of the real mass distribution. -->
+      <inertial>
+        <origin xyz="-0.01880 -0.00002 -0.00588" rpy="0 0 0"/>
+        <mass value="0.330"/>
+        <inertia ixx="3.1677e-04" ixy="8.8183e-08" ixz="-9.1919e-06" iyy="1.5782e-04" iyz="-5.0418e-08" izz="2.3447e-04"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="1.57 0 -1.57" />
+        <geometry>
+          <mesh filename="package://pal_urdf_utils/meshes/lidar/robosense_e1r.stl"/>
+        </geometry>
+        <material name="DarkGrey"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="1.57 0 -1.57" />
+        <geometry>
+          <mesh filename="package://pal_urdf_utils/meshes/lidar/robosense_e1r.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${name}_joint" type="fixed">
+      <xacro:insert_block name="origin"/>
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+    </joint>
+
+    <!-- Frame of the E1R's internal IMU.
+         The driver publishes sensor_msgs/Imu in the sensor's native axes,
+         which are NOT the ROS-convention axes of ${name}_link:
+             x_imu = -y_link (right)
+             y_imu = +z_link (up)
+             z_imu = -x_link (backward)
+         Matches the RoboSense LiDAR-IMU extrinsics (FAST-LIO convention):
+             extrinsic_T: [0.0042744, -0.0157518, -0.011212]
+             extrinsic_R: [0, -1, 0,  0, 0, 1,  -1, 0, 0] -->
+    <link name="${name}_imu_link"/>
+
+    <joint name="${name}_imu_joint" type="fixed">
+      <!-- xyz="-0.011212 0.0042744 0.0157518": IMU chip offset from the LiDAR origin, from
+           the extrinsics above. Left at zero, as for the Airy, so the IMU stays colocated
+           with Cartographer's tracking_frame. -->
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <parent link="${name}_link"/>
+      <child link="${name}_imu_link"/>
+    </joint>
+
+    <!-- gazebo extensions -->
+    <xacro:robosense_e1r_lidar_gazebo name="${name}" topic_ns="${topic_ns}"
+                                      update_rate="${update_rate}"
+                                      h_samples="${h_samples}" v_samples="${v_samples}"/>
+
+  </xacro:macro>
+
+</robot>
