@@ -1,0 +1,30 @@
+#!/bin/bash
+# Stops the simulation processes in order and waits until none is left.
+PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
+          'robot_state_publisher' 'ign gazebo' 'ruby')
+
+list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }
+
+for p in "${PATTERNS[@]}"; do
+  found=$(list "$p")
+  [ -z "$found" ] && continue
+  echo "stopping '$p':"; echo "$found" | cut -c1-120 | sed 's/^/  /'
+  pkill -f "$p" 2>/dev/null
+  sleep 1
+done
+
+deadline=$((SECONDS + 10))
+while [ $SECONDS -lt $deadline ]; do
+  left=0
+  for p in "${PATTERNS[@]}"; do [ -n "$(list "$p")" ] && left=1; done
+  [ $left -eq 0 ] && break
+  sleep 0.5
+done
+
+for p in "${PATTERNS[@]}"; do
+  found=$(list "$p")
+  [ -z "$found" ] && continue
+  echo "kill -9 '$p':"; echo "$found" | cut -c1-120 | sed 's/^/  /'
+  pkill -9 -f "$p" 2>/dev/null
+done
+echo "done"
