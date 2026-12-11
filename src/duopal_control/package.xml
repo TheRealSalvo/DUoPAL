@@ -22,6 +22,8 @@
   <depend>kdl_parser</depend>
   <depend>urdf</depend>
   <depend>eigen</depend>
+  <exec_depend>python_orocos_kdl_vendor</exec_depend>
+  <exec_depend>duopal_description</exec_depend>
 
 
   <export>
