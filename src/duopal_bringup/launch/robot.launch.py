@@ -10,9 +10,17 @@ from launch_ros.actions import Node, PushRosNamespace
 
 from duopal_description.urdf_tools import render_tiago
 
-CONTROLLERS = ['joint_state_broadcaster', 'arm_controller', 'torso_controller',
-               'head_controller', 'gripper_controller', 'ft_sensor_controller',
-               'mobile_base_controller']
+COMMON_CONTROLLERS = ['joint_state_broadcaster', 'torso_controller', 'head_controller',
+                      'gripper_controller', 'ft_sensor_controller', 'mobile_base_controller']
+EFFORT_ARM = ['arm_joint_impedance_controller', 'arm_cartesian_impedance_controller']
+INACTIVE = ['arm_cartesian_impedance_controller']
+CONFIG_FILE = {n: 'arm_impedance_controllers' for n in EFFORT_ARM}
+
+
+def controllers(arm_cmd):
+    if arm_cmd == 'effort':
+        return EFFORT_ARM + COMMON_CONTROLLERS
+    return ['arm_controller'] + COMMON_CONTROLLERS
 
 LASER = {'pmb2': ['scan_raw'], 'omni_base': ['scan_front_raw', 'scan_rear_raw']}
 CAMERA = [('head_front_camera/camera_info', 'camera_info', 'CameraInfo'),
@@ -37,11 +45,11 @@ def bridge_entries(ns, base_type, camera):
             for r, g, t in entries]
 
 
-def controller_files(ns, base_type):
+def controller_files(ns, names):
     cfg = os.path.join(get_package_share_directory('duopal_bringup'), 'config')
     files = {}
-    for name in CONTROLLERS:
-        with open(os.path.join(cfg, f'{name}.yaml')) as f:
+    for name in names:
+        with open(os.path.join(cfg, f'{CONFIG_FILE.get(name, name)}.yaml')) as f:
             data = yaml.safe_load(f)
         params = data[f'/**/{name}']['ros__parameters']
         if name == 'mobile_base_controller':
@@ -63,11 +71,17 @@ def _setup(context, *args, **kwargs):
     ns, base_type = lc('ns'), lc('base_type')
     camera = lc('camera').lower() == 'true'
 
-    urdf = render_tiago(ns, base_type=base_type, arm_cmd=lc('arm_cmd'))
+    arm_cmd = lc('arm_cmd')
+    if arm_cmd == 'effort':
+        urdf = render_tiago(ns, base_type=base_type, arm_cmd='effort', arm_damping=2.0,
+                            wrist_damping=0.5, arm_friction=0.0)
+    else:
+        urdf = render_tiago(ns, base_type=base_type)
+    names = controllers(arm_cmd)
     bridge_file = f'/tmp/{ns}_bridge.yaml'
     with open(bridge_file, 'w') as f:
         yaml.safe_dump(bridge_entries(ns, base_type, camera), f)
-    files = controller_files(ns, base_type)
+    files = controller_files(ns, names)
 
     tf_remap = [('tf', '/tf'), ('tf_static', '/tf_static')]
     rsp = Node(package='robot_state_publisher', executable='robot_state_publisher',
@@ -82,8 +96,9 @@ def _setup(context, *args, **kwargs):
     spawners = [Node(package='controller_manager', executable='spawner', output='screen',
                      namespace=ns,
                      arguments=[n, '-c', 'controller_manager', '--controller-manager-timeout',
-                                '120', '--service-call-timeout', '60', '--param-file', files[n]])
-                for n in CONTROLLERS]
+                                '120', '--service-call-timeout', '60', '--param-file', files[n]]
+                     + (['--inactive'] if n in INACTIVE else []))
+                for n in names]
     handlers = [RegisterEventHandler(OnProcessExit(target_action=prev, on_exit=[nxt]))
                 for prev, nxt in zip([create] + spawners, spawners)]
     return [GroupAction([PushRosNamespace(ns), rsp, bridge, create] + handlers)]

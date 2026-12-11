@@ -50,6 +50,7 @@ target_compile_definitions(duopal_control PUBLIC "PLUGINLIB__DISABLE_BOOST_FUNCT
 pluginlib_export_plugin_description_file(controller_interface arm_impedance_plugin.xml)
 
 install(DIRECTORY include/ DESTINATION include)
+install(PROGRAMS scripts/plot_arm_state.py DESTINATION lib/${PROJECT_NAME})
 install(TARGETS duopal_control
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib

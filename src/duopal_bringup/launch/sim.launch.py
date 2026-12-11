@@ -17,12 +17,13 @@ def _setup(context, *args, **kwargs):
     poses = [('tiago_1', 0.0, 0.0, 0.0), ('tiago_2', 3.0, 0.0, math.pi)]
     for i, (ns, x, y, yaw) in enumerate(poses[:int(lc('robots'))]):
         robot = inc('robot.launch.py', {'ns': ns, 'x': str(x), 'y': str(y), 'yaw': str(yaw),
-                                        'camera': lc('camera')})
+                                        'camera': lc('camera'), 'arm_cmd': lc('arm_cmd')})
         actions.append(TimerAction(period=8.0 + 3.0 * i, actions=[robot]))
     return actions
 
 
 def generate_launch_description():
-    args = [('robots', '1'), ('gui', 'false'), ('camera', 'true'), ('render_engine', 'ogre2')]
+    args = [('robots', '1'), ('gui', 'false'), ('camera', 'true'), ('render_engine', 'ogre2'),
+            ('arm_cmd', 'position')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])
