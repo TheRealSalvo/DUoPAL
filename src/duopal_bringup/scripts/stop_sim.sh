@@ -5,7 +5,8 @@ PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
           'static_transform_publisher' 'panel_marker' 'ft_processor' 'payload_estimator' 'arm_marker'
           'single_grasp_test' 'rviz2' 'dual_carry_test' 'fragility_monitor' 'cmd_gate'
           'follower_admittance'
-          'wait_controllers' 'panel_release' 'ign gazebo' 'ruby')
+          'wait_controllers' 'panel_release'
+          'slam_toolbox' 'drive_route' 'nav2_'  'ign gazebo' 'ruby')
 
 list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }
 

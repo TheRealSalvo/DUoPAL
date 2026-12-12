@@ -13,6 +13,8 @@ WRIST_GROUP = ARM_JOINTS[4:]
 # The 6 Nm of the PAL model stalls the wheels on lateral motion.
 OMNI_WHEEL_EFFORT = 20.0
 ARM_READY = [0.3, 0.2, -1.0, 1.2, 0.0, 0.6, 0.0]
+# PAL's "home" motion: the whole arm stays inside the omni base rectangle.
+ARM_TUCK = [0.50, -1.34, -0.48, 1.94, -1.49, 1.37, 0.0]
 
 XACRO_ARGS = {
     'arm_type': 'tiago-arm',

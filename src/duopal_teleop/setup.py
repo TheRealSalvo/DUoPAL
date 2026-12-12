@@ -19,6 +19,7 @@ setup(
     entry_points={
         'console_scripts': [
             'arm_marker = duopal_teleop.arm_marker:main',
+            'drive_route = duopal_teleop.drive_route:main',
         ],
     },
 )
