@@ -54,11 +54,14 @@ def bridge_entries(ns, base_type, camera):
             for r, g, t in entries]
 
 
-def controller_files(ns, names):
+def controller_files(ns, names, base_type):
     cfg = os.path.join(get_package_share_directory('duopal_bringup'), 'config')
     files = {}
     for name in names:
-        with open(os.path.join(cfg, f'{CONFIG_FILE.get(name, name)}.yaml')) as f:
+        config = CONFIG_FILE.get(name, name)
+        if name == 'mobile_base_controller' and base_type == 'omni_base':
+            config = 'mecanum_base_controller'
+        with open(os.path.join(cfg, f'{config}.yaml')) as f:
             data = yaml.safe_load(f)
         params = data[f'/**/{name}']['ros__parameters']
         if name == 'mobile_base_controller':
@@ -95,7 +98,7 @@ def _setup(context, *args, **kwargs):
     with open(bridge_file, 'w') as f:
         yaml.safe_dump(bridge_entries(ns, base_type, camera)
                        + (panel_entries(ns) if detachable else []), f)
-    files = controller_files(ns, names)
+    files = controller_files(ns, names, base_type)
 
     tf_remap = [('tf', '/tf'), ('tf_static', '/tf_static')]
     rsp = Node(package='robot_state_publisher', executable='robot_state_publisher',
@@ -128,7 +131,7 @@ def _setup(context, *args, **kwargs):
 
 def generate_launch_description():
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
-            ('base_type', 'pmb2'), ('arm_cmd', 'position'), ('camera', 'true'),
+            ('base_type', 'omni_base'), ('arm_cmd', 'position'), ('camera', 'true'),
             ('detachable', 'false'), ('child_model', 'glass_panel'),
             ('child_link', 'panel_link')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]

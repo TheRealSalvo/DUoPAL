@@ -23,7 +23,8 @@ def _setup(context, *args, **kwargs):
     for i, (ns, (x, y, yaw)) in enumerate(zip(names, poses)):
         robot = inc('robot.launch.py', {'ns': ns, 'x': x, 'y': y, 'yaw': yaw,
                                         'camera': lc('camera'), 'arm_cmd': lc('arm_cmd'),
-                                        'detachable': lc('detachable')})
+                                        'detachable': lc('detachable'),
+                                        'base_type': lc('base_type')})
         actions.append(TimerAction(period=8.0 + 3.0 * i, actions=[robot]))
     if (lc('panel') or lc('detachable')).lower() == 'true':
         arm = 'arm_joint_impedance_controller' if lc('arm_cmd') == 'effort' else 'arm_controller'
@@ -39,6 +40,7 @@ def _setup(context, *args, **kwargs):
 def generate_launch_description():
     args = [('robots', '1'), ('gui', 'false'), ('camera', 'true'), ('render_engine', 'ogre2'),
             ('arm_cmd', 'position'),
+            ('base_type', 'omni_base'),
             ('world', 'duopal_empty.sdf'), ('detachable', 'false'), ('panel', ''),
             ('panel_pose', '1.34 0 0.755 0'),
             ('robot_poses', f'0 0 0;3 0 {math.pi}')]

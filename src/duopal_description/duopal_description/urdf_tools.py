@@ -10,6 +10,8 @@ from ament_index_python.packages import get_package_share_directory
 ARM_JOINTS = [f'arm_{i}_joint' for i in range(1, 8)]
 ARM_GROUP = ARM_JOINTS[:4]
 WRIST_GROUP = ARM_JOINTS[4:]
+# The 6 Nm of the PAL model stalls the wheels on lateral motion.
+OMNI_WHEEL_EFFORT = 20.0
 
 XACRO_ARGS = {
     'arm_type': 'tiago-arm',
@@ -88,6 +90,25 @@ def _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction):
                         ci.set('name', 'effort')
 
 
+def _patch_omni_base(root, ns):
+    # Fortress reads ignition:expressed_in; without it the roller direction turns with the wheel.
+    root.set('xmlns:ignition', 'http://ignitionrobotics.org/schema')
+    for fdir in root.iter('fdir1'):
+        for key in [k for k in fdir.attrib if k.endswith('expressed_in')]:
+            fdir.set('ignition:expressed_in', fdir.attrib.pop(key))
+    for rc in root.iter('ros2_control'):
+        for joint in rc.findall('joint'):
+            if joint.get('name').startswith('wheel_'):
+                ET.SubElement(joint, 'state_interface', {'name': 'velocity'})
+    for joint in root.findall('joint'):
+        if joint.get('name', '').startswith('wheel_'):
+            joint.find('limit').set('effort', str(OMNI_WHEEL_EFFORT))
+    for plugin in root.iter('plugin'):
+        if 'GazeboSimROS2ControlPlugin' in (plugin.get('name') or ''):
+            ET.SubElement(plugin.find('ros'), 'remapping').text = (
+                f'/{ns}/mobile_base_controller/tf_odometry:=/tf')
+
+
 def _add_detachable(root, ns, parent_link, child_model, child_link):
     gz = ET.SubElement(root, 'gazebo')
     plugin = ET.SubElement(gz, 'plugin', {
@@ -102,7 +123,7 @@ def _add_detachable(root, ns, parent_link, child_model, child_link):
         ET.SubElement(plugin, tag).text = text
 
 
-def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
+def render_tiago(ns, base_type='omni_base', arm_cmd='position', arm_damping=None,
                  wrist_damping=None, arm_friction=None, cm_params=None, detachable=None):
     if cm_params is None:
         cm_params = os.path.join(
@@ -114,6 +135,8 @@ def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
     urdf = xacro.process_file(path, mappings=mappings).toxml()
     root = ET.fromstring(urdf)
     _patch_control_plugin(root, ns, cm_params)
+    if base_type == 'omni_base':
+        _patch_omni_base(root, ns)
     _patch_sensors(root, ns)
     _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
     if detachable:
@@ -125,7 +148,7 @@ def render_tiago(ns, base_type='pmb2', arm_cmd='position', arm_damping=None,
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--ns', required=True)
-    p.add_argument('--base', default='pmb2')
+    p.add_argument('--base', default='omni_base')
     p.add_argument('--arm-cmd', default='position')
     args = p.parse_args()
     urdf = render_tiago(args.ns, args.base, args.arm_cmd)
