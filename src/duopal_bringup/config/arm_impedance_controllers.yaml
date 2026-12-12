@@ -6,7 +6,7 @@
     chain_root: torso_lift_link
     chain_tip: gripper_grasping_frame
     kp: [300.0, 300.0, 150.0, 150.0, 30.0, 30.0, 30.0]
-    kd: [25.0, 25.0, 10.0, 12.0, 1.0, 1.0, 1.0]
+    kd: [25.0, 25.0, 10.0, 12.0, 0.5, 1.0, 0.5]
     gravity_compensation: true
     gain_scale: 1.0
     min_duration: 0.05
