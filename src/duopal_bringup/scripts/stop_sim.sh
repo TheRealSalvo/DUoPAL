@@ -2,7 +2,7 @@
 # Stops the simulation processes in order and waits until none is left.
 PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
           'robot_state_publisher'
-          'static_transform_publisher' 'panel_marker' 'ft_processor' 'payload_estimator'
+          'static_transform_publisher' 'panel_marker' 'ft_processor' 'payload_estimator' 'arm_marker'
           'wait_controllers' 'panel_release' 'ign gazebo' 'ruby')
 
 list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }

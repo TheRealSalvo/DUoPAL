@@ -50,6 +50,8 @@ RUN apt-get update && apt-get install -y \
     ros-humble-slam-toolbox \
     ros-humble-kdl-parser \
     ros-humble-rmw-cyclonedds-cpp \
+    ros-humble-teleop-twist-keyboard \
+    ros-humble-rqt-robot-steering \
     python3-colcon-common-extensions \
     python3-numpy \
     git \
