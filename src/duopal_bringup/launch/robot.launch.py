@@ -3,7 +3,7 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction, OpaqueFunction,
+from launch.actions import (DeclareLaunchArgument, GroupAction, OpaqueFunction,
                             RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch_ros.actions import Node, PushRosNamespace
@@ -116,10 +116,8 @@ def _setup(context, *args, **kwargs):
     handlers = [RegisterEventHandler(OnProcessExit(target_action=prev, on_exit=[nxt]))
                 for prev, nxt in zip([create] + spawners, spawners)]
     if detachable:
-        release = ExecuteProcess(
-            cmd=['ros2', 'topic', 'pub', '-r', '50', '-t', '150', f'/{ns}/panel/detach',
-                 'std_msgs/msg/Empty', '{}'], output='screen')
-        handlers.append(release)
+        handlers.append(Node(package='duopal_coordination', executable='panel_release',
+                             output='screen'))
     ft = Node(package='duopal_coordination', executable='ft_processor', output='screen',
               parameters=[{'use_sim_time': True}])
     return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, create] + handlers)]

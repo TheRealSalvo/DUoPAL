@@ -3,12 +3,13 @@
 <package format="3">
   <name>duopal_coordination</name>
   <version>0.0.0</version>
-  <description>F/T processing and grasp test tools</description>
+  <description>F/T processing, panel handling and grasp test tools</description>
   <maintainer email="salva0729@gmail.com">TheRealSalvo</maintainer>
   <license>Apache-2.0</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>

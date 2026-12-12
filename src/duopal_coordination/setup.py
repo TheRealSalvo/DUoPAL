@@ -14,12 +14,14 @@ setup(
     zip_safe=True,
     maintainer='TheRealSalvo',
     maintainer_email='salva0729@gmail.com',
-    description='F/T processing and grasp test tools',
+    description='F/T processing, panel handling and grasp test tools',
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
             'ft_processor = duopal_coordination.ft_processor:main',
             'single_grasp_test = duopal_coordination.single_grasp_test:main',
+            'wait_controllers = duopal_coordination.wait_controllers:main',
+            'panel_release = duopal_coordination.panel_release:main',
         ],
     },
 )
