@@ -1,4 +1,5 @@
 import argparse
+import math
 import sys
 import time
 
@@ -6,11 +7,12 @@ import rclpy
 from builtin_interfaces.msg import Duration
 from controller_manager_msgs.srv import ListControllers
 from sensor_msgs.msg import JointState
-from trajectory_msgs.msg import JointTrajectoryPoint
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 ARM_JOINTS = [f'arm_{i}_joint' for i in range(1, 8)]
 POSTURE_MOVE_S = 6
 POSTURE_TOLERANCE = 0.02
+TRAJECTORY_CONTROLLER = 'arm_controller'
 
 
 class Arm:
@@ -22,7 +24,13 @@ class Arm:
     def __init__(self, node, ns, controller, tolerance, settle_s, posture=None):
         self.controller, self.tolerance, self.settle_s = controller, tolerance, settle_s
         self.posture = posture
-        self.goal_pub = node.create_publisher(JointTrajectoryPoint, f'/{ns}/{controller}/joint_goal', 10)
+        self.error = None
+        if controller == TRAJECTORY_CONTROLLER:
+            self.goal_pub = node.create_publisher(
+                JointTrajectory, f'/{ns}/{controller}/joint_trajectory', 10)
+        else:
+            self.goal_pub = node.create_publisher(
+                JointTrajectoryPoint, f'/{ns}/{controller}/joint_goal', 10)
         self.active = False
         self.anchor = None
         self.holding = False
@@ -52,13 +60,20 @@ class Arm:
         self.holding = t - self.anchor[0] >= self.settle_s
         if self.posture is None:
             return
-        if max(abs(a - b) for a, b in zip(q, self.posture)) > POSTURE_TOLERANCE:
+        self.error = max(abs(a - b) for a, b in zip(q, self.posture))
+        if self.error > POSTURE_TOLERANCE:
             self.holding = False
             if self.goal_pub.get_subscription_count() and (
                     self.sent is None or t - self.sent > 2 * POSTURE_MOVE_S):
                 self.sent = t
-                self.goal_pub.publish(JointTrajectoryPoint(
-                    positions=self.posture, time_from_start=Duration(sec=POSTURE_MOVE_S)))
+                self.send()
+
+    def send(self):
+        point = JointTrajectoryPoint(positions=self.posture,
+                                     time_from_start=Duration(sec=POSTURE_MOVE_S))
+        if self.controller == TRAJECTORY_CONTROLLER:
+            point = JointTrajectory(joint_names=ARM_JOINTS, points=[point])
+        self.goal_pub.publish(point)
 
 
 def main():
@@ -84,6 +99,9 @@ def main():
         node.get_logger().error(f'arm not holding in {pending}')
     else:
         node.get_logger().info(f'arms holding: {list(arms)}')
+    for ns, arm in arms.items():
+        if arm.error is not None:
+            node.get_logger().info(f'{ns} arm pose error {math.degrees(arm.error):.2f} deg (max joint)')
     node.destroy_node()
     rclpy.try_shutdown()
     sys.exit(1 if pending else 0)
