@@ -1,7 +1,7 @@
 #!/bin/bash
 # Stops the simulation processes in order and waits until none is left.
 PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
-          'robot_state_publisher' 'ft_processor'
+          'robot_state_publisher' 'ft_processor' 'payload_estimator'
           'wait_controllers' 'panel_release' 'ign gazebo' 'ruby')
 
 list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }

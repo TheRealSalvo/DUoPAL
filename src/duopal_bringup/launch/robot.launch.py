@@ -120,7 +120,10 @@ def _setup(context, *args, **kwargs):
                              output='screen'))
     ft = Node(package='duopal_coordination', executable='ft_processor', output='screen',
               parameters=[{'use_sim_time': True}])
-    return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, create] + handlers)]
+    estimator = Node(package='duopal_coordination', executable='payload_estimator',
+                     output='screen', parameters=[{'use_sim_time': True}],
+                     remappings=tf_remap)
+    return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, estimator, create] + handlers)]
 
 
 def generate_launch_description():
