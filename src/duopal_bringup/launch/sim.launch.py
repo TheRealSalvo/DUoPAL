@@ -30,7 +30,8 @@ def _setup(context, *args, **kwargs):
     if (lc('panel') or lc('detachable')).lower() == 'true':
         arm = 'arm_joint_impedance_controller' if lc('arm_cmd') == 'effort' else 'arm_controller'
         wait = Node(package='duopal_coordination', executable='wait_controllers', output='screen',
-                    arguments=['--controller', arm, '--namespaces'] + names)
+                    arguments=['--controller', arm, '--namespaces'] + names
+                    + (['--posture'] + lc('arm_pose').split() if lc('arm_pose') else []))
         panel = inc('panel.launch.py', dict(zip(('x', 'y', 'z', 'yaw'), lc('panel_pose').split())))
         actions += [wait, RegisterEventHandler(OnProcessExit(
             target_action=wait,
@@ -45,6 +46,8 @@ def generate_launch_description():
             ('world_tf', 'true'),
             ('world', 'duopal_empty.sdf'), ('detachable', 'false'), ('panel', ''),
             ('panel_pose', '1.34 0 0.755 0'),
+            # Joint pose the arms are moved to before the panel is spawned.
+            ('arm_pose', ''),
             ('robot_poses', f'0 0 0;3 0 {math.pi}')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])

@@ -54,11 +54,16 @@ def _patch_control_plugin(root, ns, cm_params):
 
 
 def _patch_sensors(root, ns):
+    # gz_ros2_control finds F/T sensors by name in the whole world, so each robot needs its own.
+    for rc in root.iter('ros2_control'):
+        for sensor in rc.findall('sensor'):
+            sensor.set('name', f'{ns}_{sensor.get("name")}')
     for gz in root.iter('gazebo'):
         ref = gz.get('reference')
         for sensor in gz.findall('sensor'):
             topic = sensor.find('topic')
             if sensor.get('type') == 'force_torque':
+                sensor.set('name', f'{ns}_{sensor.get("name")}')
                 _set_text(sensor, 'topic', f'{ns}/wrist_ft')
             elif topic is not None and topic.text:
                 topic.text = _prefix(ns, topic.text)
@@ -122,6 +127,17 @@ def _patch_omni_base(root):
             ET.SubElement(plugin.find('ros'), 'remapping').text = '~/tf_odometry:=/tf'
 
 
+def _add_ground_truth(root):
+    gz = ET.SubElement(root, 'gazebo')
+    plugin = ET.SubElement(gz, 'plugin', {
+        'filename': 'ignition-gazebo-pose-publisher-system',
+        'name': 'ignition::gazebo::systems::PosePublisher'})
+    for tag, text in (('publish_link_pose', 'false'), ('publish_model_pose', 'true'),
+                      ('publish_nested_model_pose', 'true'), ('use_pose_vector_msg', 'true'),
+                      ('update_frequency', '100')):
+        ET.SubElement(plugin, tag).text = text
+
+
 def _add_detachable(root, ns, parent_link, child_model, child_link):
     gz = ET.SubElement(root, 'gazebo')
     plugin = ET.SubElement(gz, 'plugin', {
@@ -153,6 +169,7 @@ def render_tiago(ns, base_type='omni_base', arm_cmd='position', arm_damping=None
         _patch_omni_base(root)
     _patch_sensors(root, ns)
     _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
+    _add_ground_truth(root)
     if arm_initial:
         _patch_initial_pose(root, arm_initial)
     if detachable:

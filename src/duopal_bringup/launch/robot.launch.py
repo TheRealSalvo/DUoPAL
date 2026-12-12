@@ -49,12 +49,18 @@ def bridge_entries(ns, base_type, camera):
     if camera:
         entries += [(r, f'/{ns}/head_front_camera/{g}' if g != 'image' else
                      f'/{ns}/head_front_camera/image', t) for r, g, t in CAMERA]
-    return [{'ros_topic_name': r, 'gz_topic_name': g, 'ros_type_name': ROS_TYPES[t],
-             'gz_type_name': f'ignition.msgs.{t}', 'direction': 'GZ_TO_ROS'}
-            for r, g, t in entries]
+    ground_truth = {'ros_topic_name': 'ground_truth', 'gz_topic_name': f'/model/{ns}/pose',
+                    'ros_type_name': 'geometry_msgs/msg/PoseArray',
+                    'gz_type_name': 'ignition.msgs.Pose_V', 'direction': 'GZ_TO_ROS'}
+    return [ground_truth] + [{'ros_topic_name': r, 'gz_topic_name': g, 'ros_type_name': ROS_TYPES[t],
+                              'gz_type_name': f'ignition.msgs.{t}', 'direction': 'GZ_TO_ROS'}
+                             for r, g, t in entries]
 
 
-def controller_files(ns, names, base_type):
+THROTTLED = ['joint_state_broadcaster', 'ft_sensor_controller', 'mobile_base_controller']
+
+
+def controller_files(ns, names, base_type, rate):
     cfg = os.path.join(get_package_share_directory('duopal_bringup'), 'config')
     files = {}
     for name in names:
@@ -71,6 +77,9 @@ def controller_files(ns, names, base_type):
             params['enable_odom_tf'] = True
         if name == 'ft_sensor_controller':
             params['frame_id'] = f'{ns}/wrist_ft_link'
+            params['sensor_name'] = f'{ns}_{params["sensor_name"]}'
+        if rate and name in THROTTLED:
+            params['update_rate'] = rate
         path = f'/tmp/{ns}_{name}.yaml'
         with open(path, 'w') as f:
             yaml.safe_dump(data, f)
@@ -98,7 +107,7 @@ def _setup(context, *args, **kwargs):
     with open(bridge_file, 'w') as f:
         yaml.safe_dump(bridge_entries(ns, base_type, camera)
                        + (panel_entries(ns) if detachable else []), f)
-    files = controller_files(ns, names, base_type)
+    files = controller_files(ns, names, base_type, int(lc('state_rate')))
 
     tf_remap = [('tf', '/tf'), ('tf_static', '/tf_static')]
     rsp = Node(package='robot_state_publisher', executable='robot_state_publisher',
@@ -139,6 +148,8 @@ def generate_launch_description():
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
             ('base_type', 'omni_base'), ('arm_cmd', 'position'), ('camera', 'true'),
             ('detachable', 'false'), ('child_model', 'glass_panel'),
-            ('child_link', 'panel_link'), ('world_tf', 'true')]
+            ('child_link', 'panel_link'), ('world_tf', 'true'),
+            # Publish rate of joint states, F/T and odometry; 0 keeps the controller manager rate.
+            ('state_rate', '0')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])

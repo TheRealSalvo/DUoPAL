@@ -3,20 +3,30 @@ import sys
 import time
 
 import rclpy
+from builtin_interfaces.msg import Duration
 from controller_manager_msgs.srv import ListControllers
 from sensor_msgs.msg import JointState
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 ARM_JOINTS = [f'arm_{i}_joint' for i in range(1, 8)]
+POSTURE_MOVE_S = 6
+POSTURE_TOLERANCE = 0.02
 
 
 class Arm:
-    """Holding: the controller is active and the arm joints have stayed in place for settle_s."""
+    """Holding: the controller is active and the arm joints have stayed in place for settle_s.
 
-    def __init__(self, node, ns, controller, tolerance, settle_s):
+    With a posture, the arm is first sent there and must also have reached it.
+    """
+
+    def __init__(self, node, ns, controller, tolerance, settle_s, posture=None):
         self.controller, self.tolerance, self.settle_s = controller, tolerance, settle_s
+        self.posture = posture
+        self.goal_pub = node.create_publisher(JointTrajectoryPoint, f'/{ns}/{controller}/joint_goal', 10)
         self.active = False
         self.anchor = None
         self.holding = False
+        self.sent = None
         self.request = None
         self.client = node.create_client(ListControllers,
                                          f'/{ns}/controller_manager/list_controllers')
@@ -40,6 +50,15 @@ class Arm:
         if self.anchor is None or max(abs(a - b) for a, b in zip(q, self.anchor[1])) > self.tolerance:
             self.anchor = (t, q)
         self.holding = t - self.anchor[0] >= self.settle_s
+        if self.posture is None:
+            return
+        if max(abs(a - b) for a, b in zip(q, self.posture)) > POSTURE_TOLERANCE:
+            self.holding = False
+            if self.goal_pub.get_subscription_count() and (
+                    self.sent is None or t - self.sent > 2 * POSTURE_MOVE_S):
+                self.sent = t
+                self.goal_pub.publish(JointTrajectoryPoint(
+                    positions=self.posture, time_from_start=Duration(sec=POSTURE_MOVE_S)))
 
 
 def main():
@@ -49,10 +68,11 @@ def main():
     parser.add_argument('--tolerance', type=float, default=0.002)
     parser.add_argument('--settle', type=float, default=1.0)
     parser.add_argument('--timeout', type=float, default=300.0)
+    parser.add_argument('--posture', type=float, nargs=7)
     args = parser.parse_args(rclpy.utilities.remove_ros_args()[1:])
     rclpy.init()
     node = rclpy.create_node('wait_controllers')
-    arms = {ns: Arm(node, ns, args.controller, args.tolerance, args.settle)
+    arms = {ns: Arm(node, ns, args.controller, args.tolerance, args.settle, args.posture)
             for ns in args.namespaces}
     deadline = time.time() + args.timeout
     while rclpy.ok() and time.time() < deadline and not all(a.holding for a in arms.values()):
