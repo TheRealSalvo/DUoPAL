@@ -28,6 +28,15 @@ Visualization Manager:
       History Policy: Keep Last
       Reliability Policy: Reliable
       Durability Policy: Volatile
+  - Class: rviz_default_plugins/Marker
+    Name: panel monitor
+    Enabled: true
+    Topic:
+      Value: /panel_monitor/marker
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
   - Class: rviz_common/Group
     Name: tiago_1
     Enabled: true

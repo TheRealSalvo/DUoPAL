@@ -452,8 +452,8 @@ class DualCarry(Node):
         self.sleep(1.0)
         self.segment('sideways', ('velocity', 0.0, a.speed), a.sideways / a.speed)
         self.segment('forward', ('velocity', a.speed, 0.0), a.forward / a.speed)
-        self.segment('rotate', ('rotate', self.panel[:2, 3].copy(), a.omega),
-                     math.radians(a.angle) / a.omega)
+        self.segment('rotate', ('rotate', self.panel[:2, 3].copy(), math.copysign(a.omega, a.angle)),
+                     math.radians(abs(a.angle)) / a.omega)
         self.enable_admittance(False)
 
     def set_down(self):
@@ -619,7 +619,8 @@ def main():
     parser.add_argument('--omega', type=float, default=0.1)
     parser.add_argument('--sideways', type=float, default=0.6)
     parser.add_argument('--forward', type=float, default=1.5)
-    parser.add_argument('--angle', type=float, default=30.0)
+    parser.add_argument('--angle', type=float, default=-30.0,
+                        help='formation rotation [deg]; negative keeps the leader off the stand')
     args, ros_args = parser.parse_known_args()
     if args.carry_gains is None:
         args.carry_gains = os.path.join(
@@ -628,7 +629,8 @@ def main():
     node = DualCarry(args)
     executor = SingleThreadedExecutor()
     executor.add_node(node)
-    threading.Thread(target=executor.spin, daemon=True).start()
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
     try:
         node.run()
     finally:
@@ -636,4 +638,6 @@ def main():
         node.save(summary)
         print(json.dumps({k: v for k, v in summary.items() if k != 'phases'}, indent=1))
         executor.shutdown()
+        spinner.join(timeout=5.0)
+        node.destroy_node()
         rclpy.try_shutdown()

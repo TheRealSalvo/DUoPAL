@@ -13,8 +13,8 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from duopal_coordination.geometry import tf_matrix
 
-DEFAULTS = {'gain_linear': 0.02, 'gain_angular': 0.1, 'deadband_force': 1.0,
-            'deadband_torque': 0.2, 'filter_tau': 0.1, 'max_linear': 0.3, 'max_angular': 0.5}
+DEFAULTS = {'gain_x': 0.03, 'gain_y': 0.15, 'gain_angular': 0.6, 'deadband_force': 0.5,
+            'deadband_torque': 0.1, 'filter_tau': 0.1, 'max_linear': 0.3, 'max_angular': 0.5}
 
 
 def deadband(value, width):
@@ -94,8 +94,8 @@ class FollowerAdmittance(Node):
         limit = lambda v, m: max(-m, min(m, v))
         cmd = Twist()
         cmd.linear.x, cmd.linear.y = (
-            limit(p['gain_linear'] * deadband(float(f), p['deadband_force']), p['max_linear'])
-            for f in self.filtered[:2])
+            limit(p[gain] * deadband(float(f), p['deadband_force']), p['max_linear'])
+            for gain, f in zip(('gain_x', 'gain_y'), self.filtered[:2]))
         cmd.angular.z = limit(
             p['gain_angular'] * deadband(float(self.filtered[2]), p['deadband_torque']),
             p['max_angular'])
