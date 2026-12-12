@@ -29,6 +29,8 @@ SETTLE_S = 2.0
 LINEAR_SPEED, ANGULAR_SPEED = 0.1, 0.5
 REACH = 0.9
 FINGER_OPEN, FINGER_CLOSE = 0.04, 0.0
+TORSO_HEIGHTS = (0.0, 0.15, 0.35)
+TORSO_MOVE_S = 4.0
 
 
 def duration(sec):
@@ -52,6 +54,8 @@ class ArmMarker(Node):
         self.joint_pub = self.create_publisher(JointTrajectoryPoint, f'{JOINT_CTRL}/joint_goal', 10)
         self.gripper_pub = self.create_publisher(
             JointTrajectory, 'gripper_controller/joint_trajectory', 10)
+        self.torso_pub = self.create_publisher(
+            JointTrajectory, 'torso_controller/joint_trajectory', 10)
         self.list_cli = self.create_client(ListControllers, 'controller_manager/list_controllers')
         self.switch_cli = self.create_client(SwitchController,
                                              'controller_manager/switch_controller')
@@ -66,6 +70,10 @@ class ArmMarker(Node):
                 ('Close gripper', lambda: self.gripper(FINGER_CLOSE)),
                 ('Reset marker', self.snap)):
             self.menu.insert(title, callback=lambda feedback, run=action: run())
+        torso = self.menu.insert('Torso')
+        for height in TORSO_HEIGHTS:
+            self.menu.insert(f'{height:g} m', parent=torso,
+                             callback=lambda feedback, h=height: self.torso(h))
         self.server.insert(self.make_marker(), feedback_callback=self.on_feedback)
         self.menu.apply(self.server, self.name)
         self.server.applyChanges()
@@ -167,6 +175,12 @@ class ArmMarker(Node):
             joint_names=['gripper_right_finger_joint', 'gripper_left_finger_joint'],
             points=[point]))
         self.get_logger().info(f'gripper to {position}')
+
+    def torso(self, height):
+        point = JointTrajectoryPoint(positions=[height], time_from_start=duration(TORSO_MOVE_S))
+        self.torso_pub.publish(JointTrajectory(joint_names=['torso_lift_joint'], points=[point]))
+        self.get_logger().info(f'torso to {height} m')
+        self.snap_after(TORSO_MOVE_S)
 
     def on_feedback(self, feedback):
         if feedback.event_type == InteractiveMarkerFeedback.MOUSE_DOWN:

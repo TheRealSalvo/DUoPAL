@@ -12,9 +12,9 @@ from launch_ros.actions import Node
 DUAL_POSES = f'0 0 0;3 0 {math.pi}'
 
 
-def arguments():
+def arguments(camera='true'):
     return [DeclareLaunchArgument('gui', default_value='true'),
-            DeclareLaunchArgument('camera', default_value='true')]
+            DeclareLaunchArgument('camera', default_value=camera)]
 
 
 def rviz_config(names):

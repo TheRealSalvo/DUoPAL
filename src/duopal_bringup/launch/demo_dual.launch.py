@@ -8,4 +8,4 @@ from demo import DUAL_POSES, arguments, demo  # noqa: E402
 
 
 def generate_launch_description():
-    return LaunchDescription(arguments() + demo(2, 'duopal_empty.sdf', robot_poses=DUAL_POSES))
+    return LaunchDescription(arguments(camera='false') + demo(2, 'duopal_empty.sdf', robot_poses=DUAL_POSES))

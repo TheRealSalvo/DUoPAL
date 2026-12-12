@@ -12,6 +12,7 @@ ARM_GROUP = ARM_JOINTS[:4]
 WRIST_GROUP = ARM_JOINTS[4:]
 # The 6 Nm of the PAL model stalls the wheels on lateral motion.
 OMNI_WHEEL_EFFORT = 20.0
+ARM_READY = [0.3, 0.2, -1.0, 1.2, 0.0, 0.6, 0.0]
 
 XACRO_ARGS = {
     'arm_type': 'tiago-arm',
@@ -90,6 +91,18 @@ def _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction):
                         ci.set('name', 'effort')
 
 
+def _patch_initial_pose(root, positions):
+    values = dict(zip(ARM_JOINTS, positions))
+    for rc in root.iter('ros2_control'):
+        for joint in rc.findall('joint'):
+            for si in joint.findall('state_interface'):
+                if joint.get('name') in values and si.get('name') == 'position':
+                    for old in si.findall("param[@name='initial_value']"):
+                        si.remove(old)
+                    param = ET.SubElement(si, 'param', {'name': 'initial_value'})
+                    param.text = str(values[joint.get('name')])
+
+
 def _patch_omni_base(root):
     # Fortress reads ignition:expressed_in; without it the roller direction turns with the wheel.
     root.set('xmlns:ignition', 'http://ignitionrobotics.org/schema')
@@ -124,7 +137,8 @@ def _add_detachable(root, ns, parent_link, child_model, child_link):
 
 
 def render_tiago(ns, base_type='omni_base', arm_cmd='position', arm_damping=None,
-                 wrist_damping=None, arm_friction=None, cm_params=None, detachable=None):
+                 wrist_damping=None, arm_friction=None, cm_params=None, detachable=None,
+                 arm_initial=ARM_READY):
     if cm_params is None:
         cm_params = os.path.join(
             get_package_share_directory('duopal_description'),
@@ -139,6 +153,8 @@ def render_tiago(ns, base_type='omni_base', arm_cmd='position', arm_damping=None
         _patch_omni_base(root)
     _patch_sensors(root, ns)
     _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
+    if arm_initial:
+        _patch_initial_pose(root, arm_initial)
     if detachable:
         _add_detachable(root, ns, 'wrist_ft_link', detachable['child_model'],
                         detachable['child_link'])
