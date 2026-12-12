@@ -57,6 +57,11 @@ struct CartesianGoalData
   unsigned long seq = 0;
 };
 
+struct CartesianGains
+{
+  Vec6 kx, dx;
+};
+
 // Torque controller for the 7 arm joints: gravity compensation plus joint or Cartesian impedance.
 class ArmImpedanceController : public controller_interface::ControllerInterface
 {
@@ -104,6 +109,8 @@ private:
 
   Vec7 kp_, kd_;
   Vec6 kx_, dx_;
+  CartesianGains gains_;
+  realtime_tools::RealtimeBuffer<CartesianGains> gains_buf_;
   double kn_ = 0.0, dn_ = 0.0, lambda_ = 0.05;
   double min_duration_ = 0.05;
   double description_timeout_ = 30.0;

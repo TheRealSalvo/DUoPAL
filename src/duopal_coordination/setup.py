@@ -14,7 +14,7 @@ setup(
     zip_safe=True,
     maintainer='TheRealSalvo',
     maintainer_email='salva0729@gmail.com',
-    description='F/T processing, panel handling and grasp test tools',
+    description='F/T processing, panel handling and cooperative carry',
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
@@ -24,6 +24,8 @@ setup(
             'panel_release = duopal_coordination.panel_release:main',
             'payload_estimator = duopal_coordination.payload_estimator:main',
             'panel_marker = duopal_coordination.panel_marker:main',
+            'fragility_monitor = duopal_coordination.fragility_monitor:main',
+            'cmd_gate = duopal_coordination.cmd_gate:main',
         ],
     },
 )

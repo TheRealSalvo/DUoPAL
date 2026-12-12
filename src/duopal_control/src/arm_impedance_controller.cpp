@@ -153,8 +153,9 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
   cartesian_ = mode_ == "cartesian";
   kp_ = to_vec7(kp);
   kd_ = to_vec7(kd);
-  kx_ = Eigen::Map<const Vec6>(kx.data());
-  dx_ = Eigen::Map<const Vec6>(dx.data());
+  gains_.kx = Eigen::Map<const Vec6>(kx.data());
+  gains_.dx = Eigen::Map<const Vec6>(dx.data());
+  gains_buf_.writeFromNonRT(gains_);
   kn_ = node->get_parameter("kn").as_double();
   dn_ = node->get_parameter("dn").as_double();
   lambda_ = node->get_parameter("pinv_lambda").as_double();
@@ -244,6 +245,8 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
     [this](const std::vector<rclcpp::Parameter> & params) {
       rcl_interfaces::msg::SetParametersResult result;
       result.successful = true;
+      CartesianGains gains = gains_;
+      bool new_gains = false;
       for (const auto & p : params) {
         if (p.get_name() == "gain_scale") {
           if (p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
@@ -261,6 +264,20 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
             result.successful = false;
             result.reason = "gravity_compensation must be a bool";
           }
+        } else if (p.get_name() == "kx" || p.get_name() == "dx") {
+          std::vector<double> v;
+          if (p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY) {
+            v = p.as_double_array();
+          }
+          if (v.size() != 6 || std::any_of(v.begin(), v.end(),
+            [](double x) {return !std::isfinite(x) || x < 0.0;}))
+          {
+            result.successful = false;
+            result.reason = p.get_name() + " must be 6 non-negative numbers";
+            continue;
+          }
+          (p.get_name() == "kx" ? gains.kx : gains.dx) = Eigen::Map<const Vec6>(v.data());
+          new_gains = true;
         } else if (p.get_name() == "payload_mass" || p.get_name() == "payload_com") {
           double mass = 0.0;
           std::vector<double> com;
@@ -305,6 +322,10 @@ CallbackReturn ArmImpedanceController::on_configure(const rclcpp_lifecycle::Stat
             retired_.pop_front();
           }
         }
+      }
+      if (new_gains && result.successful) {
+        gains_ = gains;
+        gains_buf_.writeFromNonRT(gains_);
       }
       return result;
     });
@@ -495,6 +516,9 @@ controller_interface::return_type ArmImpedanceController::update(
   Vec7 q, dq, tau;
   read_state(q, dq);
   model_.use_dynamics(*dynamics_buf_.readFromRT());
+  const auto * gains = gains_buf_.readFromRT();
+  kx_ = gains->kx;
+  dx_ = gains->dx;
 
   if (cartesian_) {
     const auto * goal = cart_goal_buf_.readFromRT();
