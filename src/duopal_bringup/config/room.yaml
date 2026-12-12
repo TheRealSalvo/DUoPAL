@@ -1,0 +1,19 @@
+# Geometry of duopal_room.sdf (world frame = map frame). The world file itself is static.
+size: [14.0, 10.0]
+panel_z: 0.755
+stations:
+  a: [-4.5, -1.5, 0.0]
+  b: [4.5, -1.5, 0.0]
+# Approach slot of each robot in the station frame.
+slots:
+  tiago_1: [-1.25, 0.30, 0.0]
+  tiago_2: [1.25, -0.30, 3.14159265]
+gaps:
+  - {x: 0.0, y: -0.125, width: 0.95}
+  - {x: 0.0, y: -2.925, width: 0.95}
+obstacle_row: {x: 0.0, depth: 0.6, end_y: 0.9}
+turning_area: {x: 0.0, y: 2.95, radius: 2.0}
+start_zone: {x: [3.2, 6.6], y: [-4.5, -3.3]}
+spawn_poses:
+  tiago_1: [6.0, -3.9, 3.14159265]
+  tiago_2: [3.7, -3.9, 3.14159265]
