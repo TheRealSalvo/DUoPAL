@@ -23,6 +23,7 @@ setup(
             'wait_controllers = duopal_coordination.wait_controllers:main',
             'panel_release = duopal_coordination.panel_release:main',
             'payload_estimator = duopal_coordination.payload_estimator:main',
+            'panel_marker = duopal_coordination.panel_marker:main',
         ],
     },
 )

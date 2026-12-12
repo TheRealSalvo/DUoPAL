@@ -90,7 +90,7 @@ def _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction):
                         ci.set('name', 'effort')
 
 
-def _patch_omni_base(root, ns):
+def _patch_omni_base(root):
     # Fortress reads ignition:expressed_in; without it the roller direction turns with the wheel.
     root.set('xmlns:ignition', 'http://ignitionrobotics.org/schema')
     for fdir in root.iter('fdir1'):
@@ -105,8 +105,8 @@ def _patch_omni_base(root, ns):
             joint.find('limit').set('effort', str(OMNI_WHEEL_EFFORT))
     for plugin in root.iter('plugin'):
         if 'GazeboSimROS2ControlPlugin' in (plugin.get('name') or ''):
-            ET.SubElement(plugin.find('ros'), 'remapping').text = (
-                f'/{ns}/mobile_base_controller/tf_odometry:=/tf')
+            # All robots share one process, so the rule must not name a robot.
+            ET.SubElement(plugin.find('ros'), 'remapping').text = '~/tf_odometry:=/tf'
 
 
 def _add_detachable(root, ns, parent_link, child_model, child_link):
@@ -136,7 +136,7 @@ def render_tiago(ns, base_type='omni_base', arm_cmd='position', arm_damping=None
     root = ET.fromstring(urdf)
     _patch_control_plugin(root, ns, cm_params)
     if base_type == 'omni_base':
-        _patch_omni_base(root, ns)
+        _patch_omni_base(root)
     _patch_sensors(root, ns)
     _patch_joints(root, arm_cmd, arm_damping, wrist_damping, arm_friction)
     if detachable:

@@ -17,6 +17,7 @@ def _setup(context):
     actions = [Node(package='ros_gz_sim', executable='create', output='screen',
                     arguments=['-name', 'glass_panel', '-file', model, '-x', lc('x'),
                                '-y', lc('y'), '-z', lc('z'), '-Y', lc('yaw')])]
+    actions.append(Node(package='duopal_coordination', executable='panel_marker', output='screen'))
     if subprocess.run(['pgrep', '-f', f'{POSE_TOPIC}@'], capture_output=True).returncode != 0:
         actions.append(Node(
             package='ros_gz_bridge', executable='parameter_bridge', output='screen',

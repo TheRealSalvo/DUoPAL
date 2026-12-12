@@ -123,16 +123,22 @@ def _setup(context, *args, **kwargs):
                              output='screen'))
     ft = Node(package='duopal_coordination', executable='ft_processor', output='screen',
               parameters=[{'use_sim_time': True}])
+    world_tf = []
+    if lc('world_tf').lower() == 'true':
+        world_tf = [Node(package='tf2_ros', executable='static_transform_publisher',
+                         arguments=['--x', lc('x'), '--y', lc('y'), '--yaw', lc('yaw'),
+                                    '--frame-id', 'world', '--child-frame-id', f'{ns}/odom'],
+                         remappings=tf_remap)]
     estimator = Node(package='duopal_coordination', executable='payload_estimator',
                      output='screen', parameters=[{'use_sim_time': True}],
                      remappings=tf_remap)
-    return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, estimator, create] + handlers)]
+    return [GroupAction([PushRosNamespace(ns), rsp, bridge, ft, estimator, create] + world_tf + handlers)]
 
 
 def generate_launch_description():
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
             ('base_type', 'omni_base'), ('arm_cmd', 'position'), ('camera', 'true'),
             ('detachable', 'false'), ('child_model', 'glass_panel'),
-            ('child_link', 'panel_link')]
+            ('child_link', 'panel_link'), ('world_tf', 'true')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])
