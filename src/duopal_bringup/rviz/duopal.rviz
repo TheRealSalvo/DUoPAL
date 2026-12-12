@@ -1,0 +1,186 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Global Options:
+    Fixed Frame: world
+    Frame Rate: 15
+  Displays:
+  - Class: rviz_default_plugins/Grid
+    Name: Grid
+    Enabled: true
+    Plane Cell Count: 20
+    Cell Size: 0.5
+  - Class: rviz_default_plugins/TF
+    Name: TF
+    Enabled: false
+    Frames:
+      All Enabled: false
+    Show Names: false
+    Marker Scale: 0.3
+  - Class: rviz_default_plugins/Marker
+    Name: panel
+    Enabled: true
+    Topic:
+      Value: /glass_panel/marker
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_common/Group
+    Name: tiago_1
+    Enabled: true
+    Displays:
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /tiago_1/robot_description
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      TF Prefix: tiago_1
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan front raw
+      Enabled: true
+      Topic:
+        Value: /tiago_1/scan_front_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 80; 40
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan rear raw
+      Enabled: true
+      Topic:
+        Value: /tiago_1/scan_rear_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 80; 40
+    - Class: rviz_default_plugins/Image
+      Name: tiago_1 camera
+      Enabled: true
+      Topic:
+        Value: /tiago_1/head_front_camera/rgb/image_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/PointCloud2
+      Name: point cloud
+      Enabled: false
+      Topic:
+        Value: /tiago_1/head_front_camera/depth/points
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: RGB8
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: arm marker
+      Enabled: true
+      Interactive Markers Namespace: /tiago_1/arm_marker
+      Show Descriptions: true
+  - Class: rviz_common/Group
+    Name: tiago_2
+    Enabled: true
+    Displays:
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /tiago_2/robot_description
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      TF Prefix: tiago_2
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan front raw
+      Enabled: true
+      Topic:
+        Value: /tiago_2/scan_front_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 40; 200; 80
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan rear raw
+      Enabled: true
+      Topic:
+        Value: /tiago_2/scan_rear_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 40; 200; 80
+    - Class: rviz_default_plugins/Image
+      Name: tiago_2 camera
+      Enabled: true
+      Topic:
+        Value: /tiago_2/head_front_camera/rgb/image_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/PointCloud2
+      Name: point cloud
+      Enabled: false
+      Topic:
+        Value: /tiago_2/head_front_camera/depth/points
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: RGB8
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: arm marker
+      Enabled: true
+      Interactive Markers Namespace: /tiago_2/arm_marker
+      Show Descriptions: true
+  Tools:
+  - Class: rviz_default_plugins/Interact
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 4.5
+      Pitch: 0.6
+      Yaw: 4.0
+      Focal Point:
+        X: 0.8
+        Y: 0.0
+        Z: 0.6
+      Target Frame: world
+Window Geometry:
+  Width: 1400
+  Height: 900

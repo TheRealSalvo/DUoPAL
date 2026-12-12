@@ -25,6 +25,7 @@ POSES = {'ready': [0.3, 0.2, -1.0, 1.2, 0.0, 0.6, 0.0],
          'carry': [0.161, 0.681, -1.435, 1.723, 1.446, 0.278, 0.811]}
 JOINT_MOVE_S = 6.0
 MIN_GOAL_S = 1.5
+SETTLE_S = 2.0
 LINEAR_SPEED, ANGULAR_SPEED = 0.1, 0.5
 REACH = 0.9
 FINGER_OPEN, FINGER_CLOSE = 0.04, 0.0
@@ -119,8 +120,8 @@ class ArmMarker(Node):
         self.snap_timer = self.create_timer(seconds + 0.5, self.snap)
 
     def poll(self):
-        if not self.placed and not self.dragging:
-            self.snap()
+        if not self.placed and self.active and self.snap_timer is None:
+            self.snap_after(SETTLE_S)
         if self.list_cli.service_is_ready():
             self.list_cli.call_async(ListControllers.Request()).add_done_callback(self.on_list)
 
