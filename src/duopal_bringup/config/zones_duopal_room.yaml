@@ -1,0 +1,13 @@
+# A-priori knowledge of both robots: narrow corridors and station approach slots (map frame).
+corridors:
+  - name: gap_1
+    polygon: [[-0.3, -0.6], [0.3, -0.6], [0.3, 0.35], [-0.3, 0.35]]
+    entrances: [[[-0.3, -0.6], [-0.3, 0.35]], [[0.3, -0.6], [0.3, 0.35]]]
+  - name: gap_2
+    polygon: [[-0.3, -3.4], [0.3, -3.4], [0.3, -2.45], [-0.3, -2.45]]
+    entrances: [[[-0.3, -3.4], [-0.3, -2.45]], [[0.3, -3.4], [0.3, -2.45]]]
+slots:
+  - {owner: tiago_1, station: a, polygon: [[-6.21, -1.55], [-5.29, -1.55], [-5.29, -0.85], [-6.21, -0.85]]}
+  - {owner: tiago_2, station: a, polygon: [[-3.71, -2.15], [-2.79, -2.15], [-2.79, -1.45], [-3.71, -1.45]]}
+  - {owner: tiago_1, station: b, polygon: [[2.79, -1.55], [3.71, -1.55], [3.71, -0.85], [2.79, -0.85]]}
+  - {owner: tiago_2, station: b, polygon: [[5.29, -2.15], [6.21, -2.15], [6.21, -1.45], [5.29, -1.45]]}

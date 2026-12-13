@@ -1,0 +1,7 @@
+float64 timeout
+---
+builtin_interfaces/Duration total_elapsed_time
+bool cleared
+float64 waited
+---
+string reason

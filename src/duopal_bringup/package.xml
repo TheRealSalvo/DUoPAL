@@ -22,6 +22,8 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>duopal_teleop</exec_depend>
+  <exec_depend>duopal_traffic</exec_depend>
+  <exec_depend>duopal_nav_plugins</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>navigation2</exec_depend>
 

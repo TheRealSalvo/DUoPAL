@@ -7,6 +7,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
 
+from duopal_traffic.worlds import world_name
+
 # package, executable, remappings
 SERVERS = [
     ('nav2_map_server', 'map_server', []),
@@ -23,13 +25,27 @@ SERVERS = [
 ]
 
 
+# Traffic rules that are off unless asked for.
+SWITCHES = ('enable_r2', 'enable_r5')
+
+
 def _setup(context):
     lc = lambda n: context.launch_configurations[n]
     ns = lc('ns')
     share = get_package_share_directory('duopal_bringup')
     with open(os.path.join(share, 'config', 'nav2.yaml')) as f:
         params = yaml.safe_load(f.read().replace('<ns>', ns))
-    params['map_server']['ros__parameters']['yaml_filename'] = lc('map')
+    world = world_name(lc('world'))
+    traffic = lc('traffic').lower() == 'true'
+    params['map_server']['ros__parameters']['yaml_filename'] = lc('map') or os.path.join(
+        share, 'maps', f'{world}.yaml')
+    if traffic:
+        params['bt_navigator']['ros__parameters']['default_nav_to_pose_bt_xml'] = os.path.join(
+            share, 'behavior_trees', 'navigate_with_traffic.xml')
+        costmap = params['global_costmap']['global_costmap']['ros__parameters']
+        costmap['filters'] = ['keepout_filter']
+        costmap['keepout_filter'] = {'plugin': 'nav2_costmap_2d::KeepoutFilter',
+                                     'filter_info_topic': f'/{ns}/traffic/keepout_info'}
     params['amcl']['ros__parameters']['initial_pose'] = {
         'x': float(lc('x')), 'y': float(lc('y')), 'z': 0.0, 'yaw': float(lc('yaw'))}
     mppi = params['controller_server']['ros__parameters']['FollowPath']
@@ -47,15 +63,28 @@ def _setup(context):
         name='lifecycle_manager_navigation', namespace=ns, output='screen',
         parameters=[{'use_sim_time': True, 'autostart': True, 'bond_timeout': 10.0,
                      'node_names': [name for _, name, _ in SERVERS]}]))
+    rules = os.path.join(share, 'config', 'traffic.yaml')
     nodes.append(Node(package='duopal_coordination', executable='cmd_gate', namespace=ns,
-                      output='screen'))
+                      output='screen', parameters=[rules] if traffic else []))
+    if traffic:
+        nodes.append(Node(package='duopal_traffic', executable='robot_tracker', namespace=ns,
+                          output='screen', parameters=[rules]))
+        nodes.append(Node(package='duopal_traffic', executable='traffic_rules', namespace=ns,
+                          output='screen', parameters=[rules, {'world': world,
+                                                               'mode': lc('mode'),
+                                                               **{n: lc(n).lower() == 'true'
+                                                                  for n in SWITCHES}}]))
     return nodes
 
 
 def generate_launch_description():
-    share = get_package_share_directory('duopal_bringup')
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
-            ('map', os.path.join(share, 'maps', 'duopal_room.yaml')),
+            ('world', 'duopal_room.sdf'),
+            # Empty: the map of the world.
+            ('map', ''),
+            # Traffic rules, and the mode they start in: single or carrying.
+            ('traffic', 'true'), ('mode', 'single'),
+            ('enable_r2', 'false'), ('enable_r5', 'false'),
             # Publishes the MPPI trajectories.
             ('visualize', 'false')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]

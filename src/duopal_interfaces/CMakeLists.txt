@@ -11,6 +11,11 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/CartesianGoal.msg"
   "msg/ArmControllerState.msg"
   "msg/PanelMonitorState.msg"
+  "msg/TrackedAgent.msg"
+  "msg/TrackedAgents.msg"
+  "msg/TrafficFlags.msg"
+  "action/Yield.action"
+  "action/KeepRight.action"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 

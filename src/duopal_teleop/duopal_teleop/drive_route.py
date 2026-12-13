@@ -4,8 +4,7 @@ import math
 import os
 
 import rclpy
-import yaml
-from ament_index_python.packages import get_package_share_directory
+from duopal_traffic.worlds import world_config
 from geometry_msgs.msg import PoseArray, Twist
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -68,10 +67,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--ns', default='tiago_1')
     parser.add_argument('--speed', type=float, default=0.2)
+    parser.add_argument('--world', default='duopal_room.sdf')
     args = parser.parse_args(rclpy.utilities.remove_ros_args()[1:])
-    path = os.path.join(get_package_share_directory('duopal_bringup'), 'config', 'room.yaml')
-    with open(path) as f:
-        waypoints = yaml.safe_load(f)['mapping_route']
+    waypoints = world_config(args.world)['mapping_route']
     rclpy.init()
     node = DriveRoute(args.ns, waypoints, args.speed)
     try:

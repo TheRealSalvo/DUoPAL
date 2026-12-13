@@ -1,0 +1,8 @@
+float64 offset
+float64 speed
+---
+builtin_interfaces/Duration total_elapsed_time
+bool done
+float64 shifted
+---
+float64 shifted
