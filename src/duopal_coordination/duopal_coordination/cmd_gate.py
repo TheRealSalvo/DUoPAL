@@ -1,5 +1,6 @@
 """Relays coop/cmd_vel to the base; sends zero when the panel is broken, the input stops or
-another robot is tracked closer than the e-stop distance, except for a slow motion away from it."""
+another robot is tracked closer than the e-stop distance, except for a slow motion away from it.
+The speed is capped by the clearance to a tracked robot; in carrying mode the tracks are ignored."""
 import math
 
 import rclpy
@@ -7,10 +8,11 @@ from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 from duopal_coordination.fragility_monitor import LATCHED
 from duopal_interfaces.msg import TrackedAgents
+from duopal_traffic.geometry import proximity_speed
 
 
 class CmdGate(Node):
@@ -21,6 +23,13 @@ class CmdGate(Node):
         # 0 disables the e-stop from the tracks.
         self.estop_distance = self.declare_parameter('estop_distance', 0.0).value
         self.retreat_speed = self.declare_parameter('retreat_speed', 0.1).value
+        # A full distance of 0 disables the proximity speed limit.
+        self.slow = (self.declare_parameter('slow_full_distance', 0.0).value,
+                     self.declare_parameter('slow_distance', 1.0).value)
+        self.speeds = (self.declare_parameter('full_speed', 0.3).value,
+                       self.declare_parameter('slow_speed', 0.1).value)
+        self.carrying = False
+        self.cap, self.cap_until = math.inf, 0.0
         self.broken = False
         self.close_until = 0.0
         self.bearings = []
@@ -30,6 +39,7 @@ class CmdGate(Node):
         self.create_subscription(Twist, 'coop/cmd_vel', self.on_cmd, 10)
         self.create_subscription(Bool, '/panel_monitor/broken', self.on_broken, LATCHED)
         self.create_subscription(TrackedAgents, 'traffic/tracks', self.on_tracks, 10)
+        self.create_subscription(String, 'traffic/mode', self.on_mode, LATCHED)
         self.create_timer(0.02, self.tick)
 
     def now(self):
@@ -48,8 +58,31 @@ class CmdGate(Node):
             math.cos(course - bearing - math.pi) >= math.cos(math.radians(55))
             for bearing in self.bearings)
 
+    def on_mode(self, msg):
+        self.carrying = msg.data == 'carrying'
+        if self.carrying:
+            self.close_until = self.cap_until = 0.0
+
+    def limited(self, msg):
+        """The command, scaled as a whole so that its speed respects the proximity cap."""
+        speed = math.hypot(msg.linear.x, msg.linear.y)
+        if self.now() >= self.cap_until or speed <= self.cap:
+            return msg
+        k = self.cap / speed
+        out = Twist()
+        out.linear.x, out.linear.y = k * msg.linear.x, k * msg.linear.y
+        out.angular.z = k * msg.angular.z
+        return out
+
     def on_tracks(self, msg):
+        if self.carrying:
+            return
         stamp = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        if self.slow[0] > 0 and msg.agents:
+            gap = min(a.clearance for a in msg.agents)
+            if gap < self.slow[0]:
+                self.cap = proximity_speed(gap, *self.slow, *self.speeds)
+                self.cap_until = stamp + 0.5
         close = [a.bearing for a in msg.agents if a.clearance < self.estop_distance]
         if close:
             self.bearings, self.close_until = close, stamp + 0.5
@@ -60,7 +93,7 @@ class CmdGate(Node):
         self.last_input = self.now()
         self.retreating = not self.broken and self.stopped() and self.retreat(msg)
         if not self.stopped() or self.retreating:
-            self.pub.publish(msg)
+            self.pub.publish(self.limited(msg))
 
     def on_broken(self, msg):
         self.broken = msg.data

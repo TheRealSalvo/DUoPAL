@@ -13,12 +13,13 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from scipy.ndimage import distance_transform_edt, label
+from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from duopal_interfaces.msg import TrackedAgents, TrafficFlags
 from duopal_traffic.geometry import (LENGTH, WIDTH, clearance, inside, overlap, place,
-                                     point_segments, wrap, yaw_of)
+                                     point_segments, proximity_speed, wrap, yaw_of)
 from duopal_traffic.worlds import zones_config
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -86,6 +87,8 @@ class TrafficRules(Node):
         self.follow = (param('follow_stop', 0.8), param('follow_full', 1.5))
         self.lookahead = param('corridor_lookahead', 3.0)
         self.estop = param('estop_distance', 0.65)
+        self.slow = (param('slow_full_distance', 2.0), param('slow_distance', 1.0))
+        self.slow_speed = param('slow_speed', 0.1)
         self.hold = param('hold_s', 1.0)
         self.estop_wait = param('estop_wait', 5.0)
         # Of two robots held by the e-stop, only the one with the higher ID backs away.
@@ -120,6 +123,9 @@ class TrafficRules(Node):
         self.marker_pub = self.create_publisher(MarkerArray, 'traffic/markers', 10)
         self.mask_pub = self.create_publisher(OccupancyGrid, 'traffic/keepout_mask', LATCHED)
         self.info_pub = self.create_publisher(CostmapFilterInfo, 'traffic/keepout_info', LATCHED)
+        # The command gate follows the mode of the rules.
+        self.mode_pub = self.create_publisher(String, 'traffic/mode', LATCHED)
+        self.mode_pub.publish(String(data=self.mode))
         self.clear = self.create_client(ClearEntireCostmap,
                                         'global_costmap/clear_entirely_global_costmap')
         self.create_subscription(OccupancyGrid, 'map', self.on_map, LATCHED)
@@ -157,6 +163,7 @@ class TrafficRules(Node):
                     return SetParametersResult(successful=False, reason=f'mode: {MODES}')
                 if p.value != self.mode:
                     self.mode = p.value
+                    self.mode_pub.publish(String(data=self.mode))
                     self.publish_mask()
                     if self.clear.service_is_ready():
                         self.clear.call_async(ClearEntireCostmap.Request())
@@ -261,7 +268,8 @@ class TrafficRules(Node):
         if self.tracks is None:
             return []
         dt = now - Time.from_msg(self.tracks.header.stamp).nanoseconds * 1e-9
-        if dt > 1.2:
+        # While carrying, the only other robot is the partner, which is not traffic.
+        if dt > 1.2 or self.mode == 'carrying':
             return []
         out = []
         for a in self.tracks.agents:
@@ -328,6 +336,10 @@ class TrafficRules(Node):
             if gap < self.estop:
                 found['estop'] = (p, f'robot {ident} at {gap:.2f} m')
                 self.other = p
+
+            # Proximity speed limit
+            scale = min(scale, proximity_speed(gap, *self.slow, self.cruise,
+                                               self.slow_speed) / self.cruise)
 
             past = [e for e in self.history.get(ident, []) if now - e[0] < self.heading_window]
             self.history[ident] = past + [(now, v)]

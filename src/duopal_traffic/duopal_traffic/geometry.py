@@ -7,6 +7,12 @@ LENGTH, WIDTH = 0.72, 0.50
 FOOTPRINT = np.array([[LENGTH, WIDTH], [LENGTH, -WIDTH], [-LENGTH, -WIDTH], [-LENGTH, WIDTH]]) / 2
 
 
+def proximity_speed(gap, full_distance, slow_distance, full_speed, slow_speed):
+    """Speed allowed at a clearance: full from full_distance, linear down to slow_speed."""
+    ratio = min(max((gap - slow_distance) / (full_distance - slow_distance), 0.0), 1.0)
+    return slow_speed + ratio * (full_speed - slow_speed)
+
+
 def wrap(a):
     return math.atan2(math.sin(a), math.cos(a))
 
