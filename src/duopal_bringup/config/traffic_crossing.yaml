@@ -1,0 +1,22 @@
+# Open 8 x 8 m area (world frame = map frame).
+size: [8.0, 8.0]
+# Default scenario of demo_traffic.
+spawn_poses:
+  tiago_1: [-3.0, 0.0, 0.0]
+  tiago_2: [0.0, -3.0, 1.5708]
+goals:
+  tiago_1: [3.0, 0.0, 0.0]
+  tiago_2: [0.0, 3.0, 1.5708]
+# Mapping run of tiago_1.
+mapping_start: [-3.0, -3.0, 0.0]
+mapping_route:
+  - [2.8, -3.0]
+  - [2.8, 2.6]
+  - [-2.6, 2.6]
+  - [-3.0, -3.0]
+  - [0.0, -0.5]
+  - [1.5, 1.5]
+  - [1.8, -2.0]
+  - [3.2, -3.2]
+  - [2.0, -3.3]
+  - [3.2, -2.2]

@@ -1,7 +1,6 @@
 import math
 import os
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
@@ -11,8 +10,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 from duopal_description.urdf_tools import ARM_READY, ARM_TUCK
-
-ROOM_WORLD = 'duopal_room.sdf'
+from duopal_traffic.worlds import world_config
 
 
 def _setup(context, *args, **kwargs):
@@ -26,12 +24,12 @@ def _setup(context, *args, **kwargs):
     nav = lc('nav').lower() == 'true'
     names = [f'tiago_{i + 1}' for i in range(int(lc('robots')))]
     poses, panel_pose = lc('robot_poses'), lc('panel_pose')
-    if os.path.basename(lc('world')) == ROOM_WORLD:
-        with open(os.path.join(share, 'config', 'room.yaml')) as f:
-            room = yaml.safe_load(f)
-        poses = poses or ';'.join(' '.join(map(str, room['spawn_poses'][ns])) for ns in names)
-        x, y, yaw = room['stations']['a']
-        panel_pose = panel_pose or f'{x} {y} {room["panel_z"]} {yaw}'
+    config = world_config(lc('world'))
+    if config:
+        poses = poses or ';'.join(' '.join(map(str, config['spawn_poses'][ns])) for ns in names)
+        if 'stations' in config:
+            x, y, yaw = config['stations']['a']
+            panel_pose = panel_pose or f'{x} {y} {config["panel_z"]} {yaw}'
     poses = [p.split() for p in (poses or f'0 0 0;3 0 {math.pi}').split(';')]
     panel_pose = (panel_pose or '1.34 0 0.755 0').split()
     for i, (ns, (x, y, yaw)) in enumerate(zip(names, poses)):
@@ -53,7 +51,8 @@ def _setup(context, *args, **kwargs):
     if nav:
         ready.append(Node(package='tf2_ros', executable='static_transform_publisher',
                           arguments=['--frame-id', 'world', '--child-frame-id', 'map']))
-        ready += [inc('nav.launch.py', {'ns': ns, 'x': x, 'y': y, 'yaw': yaw})
+        ready += [inc('nav.launch.py', {'ns': ns, 'x': x, 'y': y, 'yaw': yaw,
+                                        'world': lc('world'), 'traffic': lc('traffic')})
                   for ns, (x, y, yaw) in zip(names, poses)]
     if (lc('panel') or lc('detachable')).lower() == 'true':
         ready.append(inc('panel.launch.py',
@@ -71,7 +70,9 @@ def generate_launch_description():
             ('world_tf', 'true'),
             ('world', 'duopal_empty.sdf'), ('detachable', 'false'), ('panel', ''),
             ('nav', 'false'),
-            # Empty poses: room.yaml in the room world, the test layout otherwise.
+            # Traffic rules of the navigation.
+            ('traffic', 'true'),
+            # Empty poses: the world's configuration file if it has one, the test layout otherwise.
             ('panel_pose', ''), ('robot_poses', ''),
             # Joint pose the arms are moved to at startup; empty: ready, tucked with nav.
             ('arm_pose', '')]

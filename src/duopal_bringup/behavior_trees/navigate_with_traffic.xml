@@ -1,0 +1,61 @@
+<!--
+  Nav2's navigate_to_pose_w_replanning_and_recovery with the traffic rules around path following:
+  e-stop, give way (R1, R3, R5), keep right when head-on (R2).
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="1.0">
+          <!-- While giving way the other robot may block every path: the last one is kept. -->
+          <Fallback name="Replan">
+            <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </RecoveryNode>
+            <IsYieldRequired/>
+          </Fallback>
+        </RateController>
+        <ReactiveFallback name="TrafficAwareFollowing">
+          <ForceFailure>
+            <ReactiveSequence name="EmergencyStop">
+              <IsTrafficEstop/>
+              <Yield name="Stop" server_name="stop" timeout="60"/>
+            </ReactiveSequence>
+          </ForceFailure>
+          <ForceFailure>
+            <Sequence name="GiveWay">
+              <IsYieldRequired/>
+              <Yield name="Yield" server_name="yield" timeout="60"/>
+            </Sequence>
+          </ForceFailure>
+          <ForceFailure>
+            <Sequence name="HeadOn">
+              <IsHeadOn/>
+              <Fallback>
+                <KeepRight offset="0.6" speed="0.2"/>
+                <Yield name="LetPass" server_name="let_pass" timeout="20"/>
+              </Fallback>
+            </Sequence>
+          </ForceFailure>
+          <RecoveryNode number_of_retries="1" name="FollowPath">
+            <FollowPath path="{path}" controller_id="FollowPath"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </RecoveryNode>
+        </ReactiveFallback>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+          <Spin spin_dist="1.57"/>
+          <Wait wait_duration="5"/>
+          <BackUp backup_dist="0.30" backup_speed="0.05"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
