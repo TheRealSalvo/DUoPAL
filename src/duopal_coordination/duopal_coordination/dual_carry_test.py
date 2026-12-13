@@ -134,7 +134,7 @@ class DualCarry(Node):
         self.tare_cli = self.create_client(Trigger, f'/{FOLLOWER}/follower_admittance/zero')
         self.enable_cli = self.create_client(SetBool, f'/{FOLLOWER}/follower_admittance/enable')
         self.create_timer(0.02, self.drive_leader)
-        self.create_timer(0.01, self.record)
+        self.create_timer(getattr(args, 'record_period', 0.01), self.record)
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9

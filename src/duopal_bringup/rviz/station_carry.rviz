@@ -1,0 +1,171 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+- Class: rviz_common/Tool Properties
+  Name: Tool Properties
+Visualization Manager:
+  Class: ''
+  Global Options:
+    Fixed Frame: map
+    Frame Rate: 15
+  Displays:
+  - Class: rviz_default_plugins/Map
+    Name: map
+    Enabled: true
+    Topic:
+      Value: /tiago_1/map
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Color Scheme: map
+  - Class: rviz_common/Group
+    Name: tiago_1
+    Enabled: true
+    Displays:
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /tiago_1/robot_description
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      TF Prefix: tiago_1
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan front
+      Enabled: true
+      Topic:
+        Value: /tiago_1/scan_front_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 60; 160; 255
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan rear
+      Enabled: true
+      Topic:
+        Value: /tiago_1/scan_rear_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 60; 160; 255
+  - Class: rviz_common/Group
+    Name: tiago_2
+    Enabled: true
+    Displays:
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /tiago_2/robot_description
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      TF Prefix: tiago_2
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan front
+      Enabled: true
+      Topic:
+        Value: /tiago_2/scan_front_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 170; 60
+    - Class: rviz_default_plugins/LaserScan
+      Name: scan rear
+      Enabled: true
+      Topic:
+        Value: /tiago_2/scan_rear_raw
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 170; 60
+  - Class: rviz_default_plugins/Marker
+    Name: panel
+    Enabled: true
+    Topic:
+      Value: /glass_panel/marker
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/Marker
+    Name: monitor
+    Enabled: true
+    Topic:
+      Value: /panel_monitor/marker
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+  - Class: rviz_default_plugins/Polygon
+    Name: formation footprint
+    Enabled: true
+    Topic:
+      Value: /formation/global_costmap/published_footprint
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Color: 0; 160; 60
+  - Class: rviz_default_plugins/Path
+    Name: formation plan
+    Enabled: true
+    Topic:
+      Value: /formation/plan
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+    Color: 20; 20; 20
+    Line Style: Billboards
+    Line Width: 0.05
+  - Class: rviz_default_plugins/Map
+    Name: formation costmap
+    Enabled: false
+    Topic:
+      Value: /formation/global_costmap/costmap
+      Depth: 5
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+    Alpha: 0.5
+    Color Scheme: costmap
+  Tools:
+  - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 75
+      X: 0
+      Y: 0
+      Angle: 0
+Window Geometry:
+  Width: 1400
+  Height: 900
