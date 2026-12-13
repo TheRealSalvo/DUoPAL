@@ -1,0 +1,60 @@
+"""Converts the velocity of the formation robot into the leader's base command."""
+import math
+
+import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.time import Time
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from duopal_coordination.formation_pose import FRAME
+from duopal_coordination.geometry import roll_pitch_yaw, tf_matrix
+
+
+class FormationCmd(Node):
+    def __init__(self):
+        super().__init__('formation_cmd', parameter_overrides=[
+            Parameter('use_sim_time', Parameter.Type.BOOL, True)])
+        self.leader = self.declare_parameter('leader', 'tiago_1').value
+        self.max_linear = self.declare_parameter('max_linear', 0.1).value
+        self.max_angular = self.declare_parameter('max_angular', 0.1).value
+        # Limit on the speed of either base, which turning adds to.
+        self.max_base = self.declare_parameter('max_base_speed', 0.13).value
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
+        self.pub = self.create_publisher(Twist, f'/{self.leader}/coop/cmd_vel', 10)
+        self.create_subscription(Twist, '/formation/cmd_vel', self.on_cmd, 10)
+
+    def on_cmd(self, msg):
+        try:
+            tf = self.buffer.lookup_transform(FRAME, f'{self.leader}/base_footprint', Time())
+        except TransformException:
+            return
+        t = tf_matrix(tf)
+        rx, ry, yaw = t[0, 3], t[1, 3], roll_pitch_yaw(t)[2]
+        vx, vy, w = msg.linear.x, msg.linear.y, msg.angular.z
+        speed = math.hypot(vx, vy)
+        k = min(1.0, self.max_linear / max(speed, 1e-9), self.max_angular / max(abs(w), 1e-9))
+        vx, vy, w = k * vx, k * vy, k * w
+        # The leader and, on the opposite side of the centre, the follower.
+        fastest = max(math.hypot(vx - w * s * ry, vy + w * s * rx) for s in (1.0, -1.0))
+        k = min(1.0, self.max_base / max(fastest, 1e-9))
+        vx, vy, w = k * vx, k * vy, k * w
+        lx, ly = vx - w * ry, vy + w * rx
+        out = Twist()
+        out.linear.x = float(math.cos(yaw) * lx + math.sin(yaw) * ly)
+        out.linear.y = float(-math.sin(yaw) * lx + math.cos(yaw) * ly)
+        out.angular.z = float(w)
+        self.pub.publish(out)
+
+
+def main():
+    rclpy.init()
+    node = FormationCmd()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.try_shutdown()
