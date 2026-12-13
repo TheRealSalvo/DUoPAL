@@ -16,13 +16,13 @@
           <diffuse>0.45 0.3 0.2 1</diffuse>
         </material>
       </visual>
-      <collision name="leg_collision">
+      <collision name="base_collision">
         <pose>0 0 0.365 0 0 0</pose>
-        <geometry><box><size>0.1 0.1 0.73</size></box></geometry>
+        <geometry><box><size>0.6 0.3 0.73</size></box></geometry>
       </collision>
-      <visual name="leg_visual">
+      <visual name="base_visual">
         <pose>0 0 0.365 0 0 0</pose>
-        <geometry><box><size>0.1 0.1 0.73</size></box></geometry>
+        <geometry><box><size>0.6 0.3 0.73</size></box></geometry>
         <material>
           <ambient>0.3 0.3 0.3 1</ambient>
           <diffuse>0.3 0.3 0.3 1</diffuse>
