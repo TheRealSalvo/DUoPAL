@@ -17,7 +17,7 @@ add_library(duopal_traffic_bt_nodes SHARED src/bt_nodes.cpp)
 target_compile_definitions(duopal_traffic_bt_nodes PRIVATE BT_PLUGIN_EXPORT)
 ament_target_dependencies(duopal_traffic_bt_nodes ${deps})
 
-add_library(duopal_behaviors SHARED src/yield.cpp src/keep_right.cpp)
+add_library(duopal_behaviors SHARED src/yield.cpp src/keep_right.cpp src/back_off.cpp)
 ament_target_dependencies(duopal_behaviors ${deps})
 pluginlib_export_plugin_description_file(nav2_core behaviors.xml)
 

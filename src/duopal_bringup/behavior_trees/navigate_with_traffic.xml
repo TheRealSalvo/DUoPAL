@@ -1,6 +1,6 @@
 <!--
   Nav2's navigate_to_pose_w_replanning_and_recovery with the traffic rules around path following:
-  e-stop, give way (R1, R3, R5), keep right when head-on (R2).
+  e-stop (with a back-off when it lasts), give way (R1, R3, R5), keep right when head-on (R2).
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
@@ -17,6 +17,13 @@
           </Fallback>
         </RateController>
         <ReactiveFallback name="TrafficAwareFollowing">
+          <!-- A lasting e-stop: move away, then follow the replanned path. -->
+          <ForceFailure>
+            <Sequence name="BackAway">
+              <IsBackOffRequired/>
+              <BackOff distance="0.5" speed="0.1"/>
+            </Sequence>
+          </ForceFailure>
           <ForceFailure>
             <ReactiveSequence name="EmergencyStop">
               <IsTrafficEstop/>

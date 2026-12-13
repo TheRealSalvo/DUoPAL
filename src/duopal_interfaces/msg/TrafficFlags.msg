@@ -7,3 +7,6 @@ bool slot_conflict
 bool estop
 geometry_msgs/Point conflict_point
 string reason
+# Request to back away from the other robot, and that robot's last position (map frame).
+bool back_off
+geometry_msgs/Point other

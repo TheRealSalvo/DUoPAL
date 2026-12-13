@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrafficFlags.msg"
   "action/Yield.action"
   "action/KeepRight.action"
+  "action/BackOff.action"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 

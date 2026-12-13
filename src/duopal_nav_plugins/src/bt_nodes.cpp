@@ -5,6 +5,7 @@
 
 #include "behaviortree_cpp_v3/bt_factory.h"
 #include "behaviortree_cpp_v3/condition_node.h"
+#include "duopal_interfaces/action/back_off.hpp"
 #include "duopal_interfaces/action/keep_right.hpp"
 #include "duopal_interfaces/action/yield.hpp"
 #include "duopal_interfaces/msg/traffic_flags.hpp"
@@ -92,6 +93,26 @@ public:
   }
 };
 
+class BackOffAction
+  : public nav2_behavior_tree::BtActionNode<duopal_interfaces::action::BackOff>
+{
+public:
+  using BtActionNode::BtActionNode;
+
+  static BT::PortsList providedPorts()
+  {
+    return providedBasicPorts(
+      {BT::InputPort<double>("distance", 0.5, "Distance to move away [m]"),
+        BT::InputPort<double>("speed", 0.1, "Speed [m/s]")});
+  }
+
+  void on_tick() override
+  {
+    getInput("distance", goal_.distance);
+    getInput("speed", goal_.speed);
+  }
+};
+
 void registerCondition(BT::BehaviorTreeFactory & factory, const std::string & id, Predicate predicate)
 {
   factory.registerBuilder<TrafficCondition>(
@@ -122,6 +143,10 @@ BT_REGISTER_NODES(factory)
     factory, "IsHeadOn", [](const Flags & f) {return f.head_on;});
   duopal_nav_plugins::registerCondition(
     factory, "IsTrafficEstop", [](const Flags & f) {return f.estop;});
+  duopal_nav_plugins::registerCondition(
+    factory, "IsBackOffRequired", [](const Flags & f) {return f.back_off;});
+  duopal_nav_plugins::registerAction<duopal_nav_plugins::BackOffAction>(
+    factory, "BackOff", "back_off");
   duopal_nav_plugins::registerAction<duopal_nav_plugins::YieldAction>(factory, "Yield", "yield");
   duopal_nav_plugins::registerAction<duopal_nav_plugins::KeepRightAction>(
     factory, "KeepRight", "keep_right");

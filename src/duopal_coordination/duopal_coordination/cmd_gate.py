@@ -1,5 +1,7 @@
 """Relays coop/cmd_vel to the base; sends zero when the panel is broken, the input stops or
-another robot is tracked closer than the e-stop distance."""
+another robot is tracked closer than the e-stop distance, except for a slow motion away from it."""
+import math
+
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
@@ -18,8 +20,11 @@ class CmdGate(Node):
         self.timeout = self.declare_parameter('timeout_s', 0.2).value
         # 0 disables the e-stop from the tracks.
         self.estop_distance = self.declare_parameter('estop_distance', 0.0).value
+        self.retreat_speed = self.declare_parameter('retreat_speed', 0.1).value
         self.broken = False
         self.close_until = 0.0
+        self.bearings = []
+        self.retreating = False
         self.last_input = None
         self.pub = self.create_publisher(Twist, 'mobile_base_controller/reference_unstamped', 10)
         self.create_subscription(Twist, 'coop/cmd_vel', self.on_cmd, 10)
@@ -33,16 +38,28 @@ class CmdGate(Node):
     def stopped(self):
         return self.broken or self.now() < self.close_until
 
+    def retreat(self, msg):
+        """A pure translation, slow and within 55 degrees of straight away from every close robot."""
+        speed = math.hypot(msg.linear.x, msg.linear.y)
+        if not 1e-3 < speed <= self.retreat_speed + 0.005 or abs(msg.angular.z) > 0.02:
+            return False
+        course = math.atan2(msg.linear.y, msg.linear.x)
+        return bool(self.bearings) and all(
+            math.cos(course - bearing - math.pi) >= math.cos(math.radians(55))
+            for bearing in self.bearings)
+
     def on_tracks(self, msg):
         stamp = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
-        if any(a.clearance < self.estop_distance for a in msg.agents):
-            self.close_until = stamp + 0.5
-            if self.stopped():
+        close = [a.bearing for a in msg.agents if a.clearance < self.estop_distance]
+        if close:
+            self.bearings, self.close_until = close, stamp + 0.5
+            if self.stopped() and not self.retreating:
                 self.pub.publish(Twist())
 
     def on_cmd(self, msg):
         self.last_input = self.now()
-        if not self.stopped():
+        self.retreating = not self.broken and self.stopped() and self.retreat(msg)
+        if not self.stopped() or self.retreating:
             self.pub.publish(msg)
 
     def on_broken(self, msg):
@@ -51,7 +68,9 @@ class CmdGate(Node):
             self.pub.publish(Twist())
 
     def tick(self):
-        if self.stopped() or self.last_input is None or self.now() - self.last_input > self.timeout:
+        stale = self.last_input is None or self.now() - self.last_input > self.timeout
+        if stale or (self.stopped() and not (self.retreating and not self.broken)):
+            self.retreating = False
             self.pub.publish(Twist())
 
 

@@ -1,0 +1,8 @@
+float64 distance
+float64 speed
+---
+builtin_interfaces/Duration total_elapsed_time
+bool done
+float64 moved
+---
+float64 moved

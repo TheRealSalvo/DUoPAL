@@ -5,4 +5,7 @@
   <class name="duopal_nav_plugins/KeepRight" type="duopal_nav_plugins::KeepRight" base_class_type="nav2_core::Behavior">
     <description>Strafes to the right while the local costmap leaves room.</description>
   </class>
+  <class name="duopal_nav_plugins/BackOff" type="duopal_nav_plugins::BackOff" base_class_type="nav2_core::Behavior">
+    <description>Translates away from the other robot after a lasting e-stop.</description>
+  </class>
 </library>

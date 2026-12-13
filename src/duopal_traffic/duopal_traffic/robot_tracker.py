@@ -252,7 +252,9 @@ class RobotTracker(Node):
             heading = track.yaw if track.heading is None else track.heading
             agent = TrackedAgent(id=track.id, age=t - track.born, since_hit=t - track.hit,
                                  covariance=[float(v) for v in track.P.ravel()],
-                                 clearance=float(clearance(own, (*track.x[:2], track.yaw))))
+                                 clearance=float(clearance(own, (*track.x[:2], track.yaw))),
+                                 bearing=float(wrap(math.atan2(*(track.x[:2] - own[:2])[::-1])
+                                                    - own[2])))
             agent.pose.position.x, agent.pose.position.y = map(float, track.x[:2])
             agent.pose.orientation.z = math.sin(heading / 2)
             agent.pose.orientation.w = math.cos(heading / 2)

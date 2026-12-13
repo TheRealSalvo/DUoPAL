@@ -86,6 +86,7 @@ class TrafficRules(Node):
         self.lookahead = param('corridor_lookahead', 3.0)
         self.estop = param('estop_distance', 0.65)
         self.hold = param('hold_s', 1.0)
+        self.estop_wait = param('estop_wait', 5.0)
         self.heading_window = param('headon_window_s', 1.5)
         self.moving = param('moving_speed', 0.1)
         self.mask_margin = param('slot_mask_margin', 0.9)
@@ -95,6 +96,9 @@ class TrafficRules(Node):
         self.yielding, self.motion = set(), {}
         # Head-on encounter in progress, and the keep-out area on the left while it lasts.
         self.encounter, self.lane = None, None
+        # Start and last instant of the running e-stop, and end of the back-off request.
+        self.estop_since, self.estop_last, self.back_until = None, 0.0, 0.0
+        self.other = np.zeros(2)
         # Recent velocities of each track: head-on is judged on their mean, so that the other
         # robot moving over does not hide that it was coming.
         self.history = {}
@@ -251,6 +255,7 @@ class TrafficRules(Node):
 
             if gap < self.estop:
                 found['estop'] = (p, f'robot {ident} at {gap:.2f} m')
+                self.other = p
 
             past = [e for e in self.history.get(ident, []) if now - e[0] < self.heading_window]
             self.history[ident] = past + [(now, v)]
@@ -294,11 +299,16 @@ class TrafficRules(Node):
                 if not entering.any():
                     continue
                 entry = points[np.argmax(entering)]
+                through = points[entering][-1] - entry
+                if np.linalg.norm(through) < 0.2:
+                    through = polygon.mean(0) - entry
+                opposing = float(mean @ through) < 0.0
                 far = max(entrances, key=lambda e: np.linalg.norm(e.mean(0) - entry))
                 occupied = overlap(place((*p, heading)), polygon)
                 approaching = (speed > self.moving and v @ (polygon.mean(0) - p) > 0
                                and point_segments(p, far) < 1.0)
-                if occupied or approaching:
+                standing = np.linalg.norm(mean) <= self.moving
+                if (occupied and (standing or opposing)) or (approaching and opposing):
                     found['corridor_occupied'] = (entry, f'robot {ident} in {name}')
 
             # R4
@@ -330,6 +340,20 @@ class TrafficRules(Node):
         hold = 0.5 if flag == 'estop' else self.hold
         return now - self.last_true.get(flag, -math.inf) < hold
 
+    def back_off_due(self, estop, now):
+        """True for a moment each time the e-stop has lasted estop_wait."""
+        if estop:
+            self.estop_since = now if self.estop_since is None else self.estop_since
+            self.estop_last = now
+            if now - self.estop_since >= self.estop_wait:
+                self.estop_since, self.back_until = now, now + 1.0
+                self.get_logger().info(
+                    f'back-off requested after {self.estop_wait:.0f} s of e-stop')
+        elif now - self.estop_last > 1.0:
+            # Short gaps of an e-stop at its threshold do not restart the wait.
+            self.estop_since = None
+        return estop and now < self.back_until
+
     def tick(self):
         now = self.get_clock().now().nanoseconds * 1e-9
         try:
@@ -357,6 +381,8 @@ class TrafficRules(Node):
                 msg.conflict_point = Point(x=float(found[flag][0][0]), y=float(found[flag][0][1]))
                 break
         msg.reason = '; '.join(reasons)
+        msg.back_off = self.back_off_due(msg.estop, now)
+        msg.other = Point(x=float(self.other[0]), y=float(self.other[1]))
         self.pub.publish(msg)
 
         percentage = 0.0 if scale > 0.999 else max(100.0 * scale, 1.0)

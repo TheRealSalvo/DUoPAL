@@ -8,3 +8,5 @@ float64 age
 float64 since_hit
 # Footprint-to-footprint distance to the observing robot [m].
 float64 clearance
+# Direction of the other robot from the observing one, relative to its heading [rad].
+float64 bearing

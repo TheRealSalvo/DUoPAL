@@ -273,7 +273,7 @@ behavior_server:
     min_rotational_vel: 0.1
     rotational_acc_lim: 2.0
     behavior_plugins: [spin, backup, drive_on_heading, assisted_teleop, wait,
-                       yield, stop, let_pass, keep_right]
+                       yield, stop, let_pass, keep_right, back_off]
     spin:
       plugin: nav2_behaviors/Spin
     backup:
@@ -295,6 +295,8 @@ behavior_server:
       flags: [head_on, yield_right, corridor_occupied, slot_conflict]
     keep_right:
       plugin: duopal_nav_plugins/KeepRight
+    back_off:
+      plugin: duopal_nav_plugins/BackOff
 
 waypoint_follower:
   ros__parameters:
