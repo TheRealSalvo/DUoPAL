@@ -30,9 +30,13 @@
     corridor_lookahead: 3.0
     estop_distance: 0.65
     estop_wait: 5.0
+    robots: [tiago_1, tiago_2]
     hold_s: 1.0
     moving_speed: 0.1
     slot_mask_margin: 0.9
+    # 0 disables planning around a standing robot.
+    plan_around_margin: 0.0
+    standing_s: 2.0
 /**/cmd_gate:
   ros__parameters:
     estop_distance: 0.65

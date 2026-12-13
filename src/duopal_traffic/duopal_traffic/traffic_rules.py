@@ -12,6 +12,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
+from scipy.ndimage import distance_transform_edt, label
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -87,9 +88,18 @@ class TrafficRules(Node):
         self.estop = param('estop_distance', 0.65)
         self.hold = param('hold_s', 1.0)
         self.estop_wait = param('estop_wait', 5.0)
+        # Of two robots held by the e-stop, only the one with the higher ID backs away.
+        self.backs_off = self.ns == max(param('robots', ['tiago_1', 'tiago_2']))
         self.heading_window = param('headon_window_s', 1.5)
         self.moving = param('moving_speed', 0.1)
         self.mask_margin = param('slot_mask_margin', 0.9)
+        # Keep-out distance around a robot that stands still, and how long it must have stood.
+        self.parked_margin = param('plan_around_margin', 1.05)
+        self.parked_after = param('standing_s', 2.0)
+        # Since when each track stands, the last evaluated standing robot and its keep-out area.
+        self.still, self.parked_state, self.parked = {}, None, None
+        self.parked_seen, self.parked_time = 0.0, 0.0
+        self.goal, self.free = None, None
 
         self.plan, self.velocity, self.tracks, self.map = None, np.zeros(2), None, None
         self.last_true = {}
@@ -123,10 +133,15 @@ class TrafficRules(Node):
 
     def on_map(self, msg):
         self.map = msg.info
+        free = np.array(msg.data).reshape(msg.info.height, msg.info.width) == 0
+        # Cells the robot's centre can cross.
+        self.free = distance_transform_edt(free) * msg.info.resolution > WIDTH / 2
         self.publish_mask()
 
     def on_plan(self, msg):
         self.plan = np.array([[p.pose.position.x, p.pose.position.y] for p in msg.poses])
+        if len(self.plan):
+            self.goal = self.plan[-1]
 
     def on_odometry(self, msg):
         v = msg.twist.twist.linear
@@ -149,13 +164,26 @@ class TrafficRules(Node):
 
     # Keep-out areas of the global costmap: other robots' slots, corridors when carrying
 
-    def publish_mask(self):
-        if self.map is None:
-            return
+    def cells_of(self, areas):
+        """Map cells within the margin of any of the (polygon, margin) areas."""
         info = self.map
         x = info.origin.position.x + (np.arange(info.width) + 0.5) * info.resolution
         y = info.origin.position.y + (np.arange(info.height) + 0.5) * info.resolution
         cells = np.stack(np.meshgrid(x, y), axis=2).reshape(-1, 2)
+        mask = np.zeros(len(cells), bool)
+        for polygon, margin in areas:
+            lo, hi = polygon.min(0) - margin, polygon.max(0) + margin
+            near = np.nonzero(((cells >= lo) & (cells <= hi)).all(1))[0]
+            mask[near] |= inside(cells[near], polygon)
+            if margin > 0:
+                mask[near] |= np.array(
+                    [point_segments(c, polygon) <= margin for c in cells[near]], bool)
+        return mask
+
+    def publish_mask(self):
+        if self.map is None:
+            return
+        info = self.map
         if self.mode == 'carrying':
             areas, margin = [polygon for _, polygon, _ in self.corridors], 0.0
         else:
@@ -165,14 +193,9 @@ class TrafficRules(Node):
         areas = [(polygon, margin) for polygon in areas]
         if self.lane is not None:
             areas.append((self.lane, 0.0))
-        mask = np.zeros(len(cells), bool)
-        for polygon, margin in areas:
-            lo, hi = polygon.min(0) - margin, polygon.max(0) + margin
-            near = np.nonzero(((cells >= lo) & (cells <= hi)).all(1))[0]
-            mask[near] |= inside(cells[near], polygon)
-            if margin > 0:
-                mask[near] |= np.array(
-                    [point_segments(c, polygon) <= margin for c in cells[near]], bool)
+        if self.parked is not None:
+            areas.append(self.parked)
+        mask = self.cells_of(areas)
         grid = OccupancyGrid(info=info, data=(mask * 100).astype(np.int8).tolist())
         grid.header.frame_id = 'map'
         self.mask_pub.publish(grid)
@@ -181,6 +204,55 @@ class TrafficRules(Node):
         filter_info.header.frame_id = 'map'
         self.info_pub.publish(filter_info)
         self.get_logger().info(f'keep-out mask: {len(areas)} areas, mode {self.mode}')
+
+    # A standing robot: planned around at the e-stop distance
+
+    def cuts_off(self, pose, area):
+        """Whether the area separates the robot from a goal that lies outside it."""
+        if self.goal is None:
+            return False
+        info = self.map
+        free = self.free & ~self.cells_of([area]).reshape(self.free.shape)
+        origin = np.array([info.origin.position.x, info.origin.position.y])
+        own, goal = (((p - origin) / info.resolution).astype(int)[::-1]
+                     for p in (pose[:2], self.goal))
+        if point_segments(self.goal, area[0]) <= area[1]:
+            return False
+        regions = label(free)[0]
+        own, goal = regions[tuple(own)], regions[tuple(goal)]
+        return bool(own and goal and own != goal)
+
+    def update_parked(self, now, pose, standing):
+        if self.map is None or now - self.parked_time < 0.5:
+            return
+        state = None
+        if standing is not None:
+            polygon = place((*standing[0], standing[1]))
+            # The robot's own position stays outside, or no plan could start.
+            margin = min(self.parked_margin, point_segments(pose[:2], polygon) - 0.1)
+            if margin > 0.3:
+                state = (standing[0], polygon, margin,
+                         pose[:2] if self.goal is None else self.goal)
+            self.parked_seen = now
+        elif now - self.parked_seen < 3.0:
+            return
+        old = self.parked_state
+        if (state is None and old is None) or (
+                state is not None and old is not None
+                and np.linalg.norm(state[0] - old[0]) < 0.2
+                and np.linalg.norm(state[3] - old[3]) < 0.2
+                and -0.05 < state[2] - old[2] < 0.15):
+            return
+        self.parked_state, self.parked_time = state, now
+        area = None if state is None else (state[1], state[2])
+        if area is not None and self.cuts_off(pose, area):
+            area = None
+        if area is None and self.parked is None:
+            return
+        self.parked = area
+        self.publish_mask()
+        if self.clear.service_is_ready():
+            self.clear.call_async(ClearEntireCostmap.Request())
 
     # Rules
 
@@ -242,7 +314,7 @@ class TrafficRules(Node):
         course_own = route.course()
         forward = np.array([math.cos(course_own), math.sin(course_own)])
         left = np.array([-forward[1], forward[0]])
-        scale = 1.0
+        scale, standing = 1.0, None
         agents = self.agents(now)
         for ident, p, v, heading in agents:
             rel = p - pose[:2]
@@ -261,6 +333,11 @@ class TrafficRules(Node):
             self.history[ident] = past + [(now, v)]
             mean = np.mean([e[1] for e in self.history[ident]], axis=0)
             mean_turn = abs(wrap(math.atan2(mean[1], mean[0]) - course_own))
+
+            if np.linalg.norm(mean) > self.moving:
+                self.still.pop(ident, None)
+            elif now - self.still.setdefault(ident, now) >= self.parked_after:
+                standing = (p, heading)
 
             # R1
             if speed > self.moving and route.length > 0.2 and self.encounter is None:
@@ -334,6 +411,7 @@ class TrafficRules(Node):
                     found['slot_conflict'] = (points[np.argmax(inside(points, polygon))],
                                               f'path crosses the slot of {owner}')
         self.update_encounter(now, pose, agents)
+        self.update_parked(now, pose, standing)
         return found, scale
 
     def active(self, flag, now):
@@ -342,6 +420,8 @@ class TrafficRules(Node):
 
     def back_off_due(self, estop, now):
         """True for a moment each time the e-stop has lasted estop_wait."""
+        if not self.backs_off:
+            return False
         if estop:
             self.estop_since = now if self.estop_since is None else self.estop_since
             self.estop_last = now
