@@ -321,6 +321,9 @@ class DualCarry(Node):
                    round(math.degrees(roll_pitch_yaw(r.base)[2]), 2)] for r in self.robots}
         self.log(f'base poses {self.info["spawn_base_poses"]}')
 
+    def world_torso(self, robot):
+        return self.lookup('world', f'{robot.ns}/torso_lift_link')
+
     def grasp(self):
         self.begin('posture')
         off = max(np.degrees(np.abs(np.array(r.state[JOINT_CTRL].q) - Q_CARRY)).max()
@@ -344,7 +347,7 @@ class DualCarry(Node):
         self.sleep(2.5)
 
         for r in self.robots:
-            torso = np.linalg.inv(self.lookup('world', f'{r.ns}/torso_lift_link')) @ self.panel
+            torso = np.linalg.inv(self.world_torso(r)) @ self.panel
             axis, up = torso[:3, 0].copy(), torso[:3, 2]
             if axis[0] < 0.0:
                 axis = -axis

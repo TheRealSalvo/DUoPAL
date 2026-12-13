@@ -28,6 +28,7 @@ setup(
             'cmd_gate = duopal_coordination.cmd_gate:main',
             'follower_admittance = duopal_coordination.follower_admittance:main',
             'dual_carry_test = duopal_coordination.dual_carry_test:main',
+            'station_carry_test = duopal_coordination.station_carry_test:main',
         ],
     },
 )
