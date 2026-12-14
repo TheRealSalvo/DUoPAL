@@ -38,6 +38,26 @@ WORLDS = {
         # Narrow gaps a single robot passes: x of the shelf wall, y range.
         'gaps': [(-2.8, -2.5, -1.4), (2.8, 1.4, 2.5)],
     },
+    # Staggered machines: the pair weaves between them.
+    'factory': {
+        'size': (23.0, 12.0),
+        'stations': {'a': (-8.5, -1.5), 'b': (8.5, -1.5)},
+        'boxes': [
+            ('machine_west', -3.6, 0.9, 1.0, 1.8, 1.2, CABINET),
+            ('machine_east', 3.6, -0.9, 1.0, 1.8, 1.2, CABINET),
+            ('tank_north', 0.0, 4.6, 1.4, 1.4, 1.4, SHELF),
+            ('tank_south', 0.0, -4.6, 1.4, 1.4, 1.4, SHELF),
+            ('pillar_nw', -5.6, 4.4, 0.5, 0.5, 1.5, WALL),
+            ('pillar_ne', 5.6, 4.4, 0.5, 0.5, 1.5, WALL),
+            ('pillar_sw', -3.6, -4.8, 0.5, 0.5, 1.5, WALL),
+            ('pillar_se', 3.6, -4.8, 0.5, 0.5, 1.5, WALL),
+            ('crate_nw', -10.9, 5.4, 0.9, 0.9, 1.0, CRATE),
+            ('crate_ne', 10.9, 3.2, 0.9, 1.2, 0.8, CRATE),
+            ('crate_se', 10.9, -5.4, 0.9, 0.9, 1.0, CRATE),
+            ('bench_sw', -8.0, -5.6, 1.6, 0.6, 0.6, CABINET),
+        ],
+        'gaps': [],
+    },
 }
 
 
@@ -112,14 +132,14 @@ slots:
   size: 0.20
   plate: 0.25
   z: 0.365
-{markers}gaps:
+{markers}gaps:{' []' if not spec['gaps'] else ''}
 {gaps}spawn_poses:
 {spawn}''')
 
 
 def write_zones(name, spec):
     out = '# Narrow corridors and station slots (map frame), written by make_station_world.py.\n'
-    out += 'corridors:\n'
+    out += 'corridors:\n' if spec['gaps'] else 'corridors: []\n'
     for i, (x, a, b) in enumerate(spec['gaps']):
         x0, x1, y0, y1 = [round(v, 3) for v in (x - 0.3, x + 0.3, a - 0.05, b + 0.05)]
         out += (f'  - name: gap_{i + 1}\n'

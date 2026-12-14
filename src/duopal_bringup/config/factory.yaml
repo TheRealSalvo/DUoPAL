@@ -1,0 +1,21 @@
+# Geometry of duopal_factory.sdf, written by make_station_world.py.
+size: [23.0, 12.0]
+panel_z: 0.755
+stations:
+  a: [-8.5, -1.5, 0.0]
+  b: [8.5, -1.5, 0.0]
+station_leg: [0.0, 1.5, 0.0]
+slots:
+  tiago_1: [-1.25, 0.3, 0.0]
+  tiago_2: [1.25, -0.3, 3.14159265]
+markers:
+  dictionary: DICT_4X4_50
+  size: 0.20
+  plate: 0.25
+  z: 0.365
+  a: {0: [-0.301, 0.0, 3.14159265], 1: [0.301, 0.0, 0.0]}
+  b: {2: [-0.301, 0.0, 3.14159265], 3: [0.301, 0.0, 0.0]}
+gaps: []
+spawn_poses:
+  tiago_1: [-9.75, -1.2, 0.0]
+  tiago_2: [-7.25, -1.8, 3.14159265]
