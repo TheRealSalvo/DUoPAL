@@ -16,13 +16,15 @@ def generate_launch_description():
     share = get_package_share_directory('duopal_bringup')
     scene = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'station_carry.launch.py')),
-        launch_arguments={'gui': LaunchConfiguration('gui'),
-                          'camera': LaunchConfiguration('camera')}.items())
+        launch_arguments={n: LaunchConfiguration(n) for n in
+                          ('gui', 'camera', 'use_ground_truth', 'world')}.items())
     rviz = Node(package='rviz2', executable='rviz2',
                 arguments=['-d', os.path.join(share, 'rviz', 'station_carry.rviz')],
                 parameters=[{'use_sim_time': True}],
                 condition=IfCondition(LaunchConfiguration('rviz')))
-    test = Node(package='duopal_coordination', executable='station_carry_test', output='screen')
+    test = Node(package='duopal_coordination', executable='station_carry_test', output='screen',
+                arguments=['--use-ground-truth', LaunchConfiguration('use_ground_truth'),
+                           '--world', LaunchConfiguration('world')])
     pending = [2]
 
     def released(event, context):
@@ -34,6 +36,7 @@ def generate_launch_description():
 
     auto = RegisterEventHandler(OnProcessExit(target_action=is_release, on_exit=released),
                                 condition=IfCondition(LaunchConfiguration('auto')))
-    args = [('gui', 'true'), ('camera', 'false'), ('rviz', 'true'), ('auto', 'true')]
+    args = [('gui', 'true'), ('camera', 'true'), ('rviz', 'true'), ('auto', 'true'),
+            ('use_ground_truth', 'false'), ('world', 'duopal_room.sdf')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [auto, scene, rviz])

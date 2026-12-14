@@ -4,7 +4,10 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 # package, executable, remappings
 SERVERS = [
@@ -33,6 +36,9 @@ def generate_launch_description():
         name='lifecycle_manager_formation', namespace='formation', output='screen',
         parameters=[{'use_sim_time': True, 'autostart': True, 'bond_timeout': 10.0,
                      'node_names': [name for _, name, _ in SERVERS]}]))
-    nodes += [Node(package='duopal_coordination', executable=name, output='screen')
-              for name in ('formation_pose', 'formation_cmd')]
-    return LaunchDescription(nodes)
+    truth = ParameterValue(LaunchConfiguration('use_ground_truth'), value_type=bool)
+    nodes += [Node(package='duopal_coordination', executable='formation_pose', output='screen',
+                   parameters=[{'use_ground_truth': truth}]),
+              Node(package='duopal_coordination', executable='formation_cmd', output='screen')]
+    return LaunchDescription([DeclareLaunchArgument('use_ground_truth', default_value='false')]
+                             + nodes)

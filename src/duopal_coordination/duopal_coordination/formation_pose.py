@@ -1,15 +1,17 @@
 """Pose of the virtual formation robot: the leader's localization plus a rigid offset.
 
-~/fix stores the offset leader base -> panel centre. Afterwards TF map -> formation/base_link and
-/formation/odom follow the leader.
+~/fix stores the offset leader base -> panel centre, from the leader's panel detection (or from
+ground truth with use_ground_truth). Afterwards TF map -> formation/base_link and /formation/odom
+follow the leader.
 """
 import math
 
 import rclpy
-from geometry_msgs.msg import PoseArray, TransformStamped
+from geometry_msgs.msg import PoseArray, PoseStamped, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
@@ -30,10 +32,20 @@ class FormationPose(Node):
         self.listener = TransformListener(self.buffer, self)
         self.broadcaster = TransformBroadcaster(self)
         self.odom_pub = self.create_publisher(Odometry, '/formation/odom', 10)
-        self.create_subscription(PoseArray, f'/{self.leader}/ground_truth',
-                                 lambda m: setattr(self, 'base', pose_matrix(m.poses[0])), 1)
-        self.create_subscription(PoseArray, '/glass_panel/pose',
-                                 lambda m: setattr(self, 'panel', pose_matrix(m.poses[0])), 1)
+        # base and panel are in one frame: the leader's odom, or the world.
+        if self.declare_parameter('use_ground_truth', False).value:
+            self.create_subscription(PoseArray, f'/{self.leader}/ground_truth',
+                                     lambda m: setattr(self, 'base', pose_matrix(m.poses[0])), 1)
+            self.create_subscription(PoseArray, '/glass_panel/pose',
+                                     lambda m: setattr(self, 'panel', pose_matrix(m.poses[0])), 1)
+        else:
+            self.create_subscription(
+                PoseStamped, f'/{self.leader}/perception/panel',
+                lambda m: setattr(self, 'panel', pose_matrix(m.pose)),
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            self.create_subscription(
+                Odometry, f'/{self.leader}/mobile_base_controller/odometry',
+                lambda m: setattr(self, 'base', pose_matrix(m.pose.pose)), 10)
         self.create_subscription(Odometry, f'/{self.leader}/mobile_base_controller/odometry',
                                  self.on_odometry, 10)
         self.create_service(Trigger, '~/fix', self.on_fix)

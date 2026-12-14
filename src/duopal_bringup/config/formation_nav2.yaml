@@ -87,8 +87,8 @@ controller_server:
       movement_time_allowance: 60.0
     goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
-      xy_goal_tolerance: 0.03
-      yaw_goal_tolerance: 0.03
+      xy_goal_tolerance: 0.05
+      yaw_goal_tolerance: 0.05
       stateful: true
     FollowPath:
       plugin: nav2_mppi_controller::MPPIController

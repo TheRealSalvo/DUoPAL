@@ -324,6 +324,16 @@ class DualCarry(Node):
     def world_torso(self, robot):
         return self.lookup('world', f'{robot.ns}/torso_lift_link')
 
+    def panel_in_torso(self, robot):
+        return np.linalg.inv(self.world_torso(robot)) @ self.panel
+
+    def panel_heights(self):
+        """Height of the panel before the lift, as each robot knows it."""
+        return [float(self.panel[2, 3])] * len(self.robots)
+
+    def check_grasp(self):
+        pass
+
     def grasp(self):
         self.begin('posture')
         off = max(np.degrees(np.abs(np.array(r.state[JOINT_CTRL].q) - Q_CARRY)).max()
@@ -347,7 +357,7 @@ class DualCarry(Node):
         self.sleep(2.5)
 
         for r in self.robots:
-            torso = np.linalg.inv(self.world_torso(r)) @ self.panel
+            torso = self.panel_in_torso(r)
             axis, up = torso[:3, 0].copy(), torso[:3, 2]
             if axis[0] < 0.0:
                 axis = -axis
@@ -373,6 +383,7 @@ class DualCarry(Node):
         self.begin('close_gripper')
         self.gripper(FINGER_CLOSE, 1.5)
         self.sleep(2.5)
+        self.check_grasp()
         self.begin('attach')
         before = self.panel.copy()
         for r in self.robots:
@@ -387,11 +398,10 @@ class DualCarry(Node):
 
     def lift(self):
         self.begin('lift')
-        height = CARRY_HEIGHT - float(self.panel[2, 3])
+        ups = [np.array([0.0, 0.0, CARRY_HEIGHT - z]) for z in self.panel_heights()]
         self.grasp_refs = [r.ref() for r in self.robots]
-        up = np.array([0.0, 0.0, height])
-        self.info['lift_m'] = round(height, 4)
-        self.move([p + up for p in self.grasp_refs], [r.quat for r in self.robots], 4.0,
+        self.info['lift_m'] = [round(float(up[2]), 4) for up in ups]
+        self.move([p + up for p, up in zip(self.grasp_refs, ups)], [r.quat for r in self.robots], 4.0,
                   settle=0.0, tol=0.05)
         self.begin('hold')
         self.sleep(3.0)

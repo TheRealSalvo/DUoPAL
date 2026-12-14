@@ -3,6 +3,9 @@
 Staging into the station-A slots, grasp and lift, a straight sideways leg away from stand A, Nav2 of
 the formation robot to the start of the leg into stand B, that leg closed on the panel pose relative
 to the stand, set down, release and retreat.
+
+Each robot takes the panel pose from its own panel detector and the station poses from the markers
+seen by its own camera; ground truth only evaluates. With --use-ground-truth it replaces both.
 """
 import argparse
 import json
@@ -29,13 +32,14 @@ from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
 from controller_manager_msgs.srv import SwitchController
 from duopal_interfaces.msg import TrafficFlags
+from duopal_interfaces.srv import Detect
 
 from duopal_coordination.dual_carry_test import Q_CARRY, Broken, DualCarry
-from duopal_coordination.geometry import roll_pitch_yaw, wrap
-from duopal_coordination.single_grasp_test import (CART_CTRL, FINGER_OPEN,
+from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, transform, wrap
+from duopal_coordination.single_grasp_test import (CART_CTRL, FINGER_LENGTH, FINGER_OPEN,
                                                    GRASP_DEPTH, JOINT_CTRL, PREGRASP_OFFSET,
                                                    duration)
-from duopal_coordination.stations import PRE_SLOT, compose, panel_in_slot
+from duopal_coordination.stations import PRE_SLOT, compose, panel_in_slot, slot_pose
 from duopal_description.urdf_tools import ARM_TUCK
 from duopal_traffic.worlds import world_config
 
@@ -50,6 +54,8 @@ LOWER_DISTANCE, LOWER_STEP = 0.10, 0.005
 # Share of the carried vertical load below which the panel rests on the stand.
 RESTING_LOAD = 0.3
 RETREAT = 0.3
+# Age of the newest station-B detection accepted at the end of the leg [simulated s].
+STATION_AGE = 5.0
 
 
 def clip(value, limit):
@@ -60,17 +66,41 @@ def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
+def planar(pose):
+    return (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+
+
+def pose_error(found, true, symmetric=False):
+    """Position and heading error of two (x, y, yaw); symmetric: heading modulo 180 deg."""
+    yaw = wrap(found[2] - true[2])
+    if symmetric and abs(yaw) > math.pi / 2:
+        yaw = wrap(yaw + math.pi)
+    return {'position_cm': round(100 * math.hypot(found[0] - true[0], found[1] - true[1]), 2),
+            'yaw_deg': round(math.degrees(yaw), 2)}
+
+
 class StationCarry(DualCarry):
     def __init__(self, args):
         super().__init__(args)
-        self.config = world_config('duopal_room.sdf')
+        self.config = world_config(args.world)
         self.odom = {}
+        # Perception of each robot, in its own odom frame.
+        self.perceived = not args.use_ground_truth
+        self.seen_panel = {}
+        self.seen_station = {}
+        self.offset = None
+        self.detectors = {}
         self.joint_pubs = {}
         for robot in self.robots:
             ns = robot.ns
             self.create_subscription(
                 Odometry, f'/{ns}/mobile_base_controller/odometry',
                 lambda m, ns=ns: self.odom.__setitem__(ns, m.pose.pose), 1)
+            self.detectors[ns] = {
+                what: self.create_client(Detect, f'/{ns}/{node}/detect') for what, node in
+                (('panel', 'panel_detector'), ('station', 'station_marker_detector'))}
+            self.create_subscription(PoseStamped, f'/{ns}/perception/station',
+                                     lambda m, ns=ns: self.on_station(ns, m), 1)
             self.joint_pubs[ns] = self.create_publisher(
                 JointTrajectoryPoint, f'/{ns}/{JOINT_CTRL}/joint_goal', 10)
         self.traffic = {r.ns: self.create_client(SetParameters,
@@ -109,9 +139,97 @@ class StationCarry(DualCarry):
             [round(self.now(), 2), [[round(p.pose.position.x, 3), round(p.pose.position.y, 3)]
                                     for p in msg.poses]])
 
-    def world_torso(self, robot):
-        # The grasp uses the panel pose relative to the robot (ground truth for perception).
-        return robot.base @ robot.base_to_torso
+    # Perception
+
+    def on_station(self, ns, msg):
+        self.seen_station[ns] = (planar(msg.pose), self.now())
+
+    def odom_matrix(self, ns):
+        return pose_matrix(self.odom[ns])
+
+    def detect(self, what, station, robots, track=False, required=True):
+        """Calls the detectors of the robots together; results by robot, with their true error."""
+        request = Detect.Request(station=station, track=track)
+        futures = {}
+        for r in robots:
+            client = self.detectors[r.ns][what]
+            if not client.wait_for_service(timeout_sec=30.0):
+                raise RuntimeError(f'{r.ns}: no {what} detector')
+            futures[r.ns] = client.call_async(request)
+        self.wait_for(lambda: all(f.done() for f in futures.values()), 300.0, f'{what} detection')
+        out = {}
+        for r in robots:
+            res = futures[r.ns].result()
+            entry = out[r.ns] = {'found': res.success, 'message': res.message,
+                                 'frames': res.frames, 'time_s': round(res.duration, 2),
+                                 'quality': round(res.quality, 4)}
+            if not res.success:
+                if required:
+                    raise RuntimeError(f'{r.ns}: {res.message}')
+                continue
+            if what == 'panel':
+                self.seen_panel[r.ns] = pose_matrix(res.pose.pose)
+            else:
+                self.seen_station[r.ns] = (planar(res.pose.pose), self.now())
+            if station:
+                entry['error'] = self.perception_error(what, station, r)
+        self.log(f'{what} {station}: {json.dumps(out)}')
+        return out
+
+    def in_world(self, robot, m):
+        """A pose of the robot's odom frame in the world, for the evaluation."""
+        return robot.base @ np.linalg.inv(self.odom_matrix(robot.ns)) @ m
+
+    def perception_error(self, what, station, robot):
+        if what == 'panel':
+            m = self.in_world(robot, self.seen_panel[robot.ns])
+            true = (self.panel[0, 3], self.panel[1, 3], roll_pitch_yaw(self.panel)[2])
+            out = pose_error((m[0, 3], m[1, 3], roll_pitch_yaw(m)[2]), true, symmetric=True)
+            out['height_cm'] = round(100 * float(m[2, 3] - self.panel[2, 3]), 2)
+            return out
+        (x, y, yaw), _ = self.seen_station[robot.ns]
+        m = self.in_world(robot, transform((x, y, 0.0), (0, 0, math.sin(yaw / 2), math.cos(yaw / 2))))
+        true = self.config['stations'][station]
+        out = pose_error((m[0, 3], m[1, 3], roll_pitch_yaw(m)[2]), true)
+        # Effect of both errors at the robot's slot, where the pose is used.
+        out['at_slot_cm'] = pose_error(compose((m[0, 3], m[1, 3], roll_pitch_yaw(m)[2]),
+                                               self.config['slots'][robot.ns]),
+                                       slot_pose(self.config, station, robot.ns))['position_cm']
+        return out
+
+    def perceived_panel(self, robot):
+        """Panel in the robot's base frame from its own detection and odometry."""
+        return np.linalg.inv(self.odom_matrix(robot.ns)) @ self.seen_panel[robot.ns]
+
+    def panel_in_torso(self, robot):
+        if self.perceived:
+            return np.linalg.inv(robot.base_to_torso) @ self.perceived_panel(robot)
+        return np.linalg.inv(robot.base @ robot.base_to_torso) @ self.panel
+
+    def panel_heights(self):
+        if self.perceived:
+            return [float(self.seen_panel[r.ns][2, 3]) for r in self.robots]
+        return super().panel_heights()
+
+    def check_grasp(self):
+        """True position of each gripper against the edge it should hold."""
+        out = self.info['grasp_error'] = {}
+        for r in self.robots:
+            tip = r.base @ self.lookup(f'{r.ns}/base_footprint', f'{r.ns}/gripper_grasping_frame')
+            local = np.linalg.inv(self.panel) @ tip
+            out[r.ns] = {'lateral_cm': round(100 * float(local[1, 3]), 2),
+                         'height_cm': round(100 * float(local[2, 3]), 2),
+                         'outside_end_cm': round(100 * float(abs(local[0, 3]) - 0.5), 2),
+                         'nominal_outside_end_cm': round(100 * (FINGER_LENGTH - GRASP_DEPTH), 2)}
+        self.log(f'grasp: {out}')
+
+    def leader_offset(self):
+        """Panel centre in the leader's base frame (x, y, yaw), from its detection."""
+        m = self.perceived_panel(self.robots[0])
+        yaw = roll_pitch_yaw(m)[2]
+        if abs(yaw) > math.pi / 2:
+            yaw = wrap(yaw + math.pi)
+        return (float(m[0, 3]), float(m[1, 3]), yaw)
 
     def move_bases(self, commands, timeout):
         """Publishes each robot's (vx, vy, wz) until its command function returns None."""
@@ -156,7 +274,16 @@ class StationCarry(DualCarry):
         return command
 
     def slot_error(self, robot):
-        """Translation (base frame) and rotation that would put the robot in its slot."""
+        """Translation (base frame) and rotation that would put the robot in its slot.
+
+        Slot of the station seen by the robot's marker detector; with ground truth, slot of the
+        true panel.
+        """
+        if self.perceived:
+            station = self.seen_station[robot.ns][0]
+            slot = compose(station, self.config['slots'][robot.ns])
+            dx, dy, yaw = self.error_to(planar(self.odom[robot.ns]), slot)
+            return np.array([dx, dy]), yaw
         panel = np.linalg.inv(robot.base) @ self.panel
         yaw = roll_pitch_yaw(panel)[2]
         if abs(yaw) > math.pi / 2:
@@ -178,11 +305,14 @@ class StationCarry(DualCarry):
         return command
 
     def slot_errors(self):
+        """Errors the robots see, and the true ones against the station slot."""
         out = {}
         for r in self.robots:
             shift, yaw = self.slot_error(r)
+            true = slot_pose(self.config, 'a', r.ns)
+            base = (r.base[0, 3], r.base[1, 3], roll_pitch_yaw(r.base)[2])
             out[r.ns] = {'position_m': round(float(np.linalg.norm(shift)), 4),
-                         'yaw_deg': round(math.degrees(yaw), 2)}
+                         'yaw_deg': round(math.degrees(yaw), 2), 'true': pose_error(base, true)}
         return out
 
     def stage(self):
@@ -195,6 +325,10 @@ class StationCarry(DualCarry):
             moved[0] = max(moved[0], float(np.abs(self.panel - panel0)[:3, 3].max()),
                            float(np.linalg.norm(self.panel[:3, 3] - panel0[:3, 3])))
         watcher = self.create_timer(0.02, watch)
+        if self.perceived:
+            self.begin('detect_at_pre_slot')
+            info['panel_detection'] = self.detect('panel', 'a', self.robots)
+            info['station_at_pre_slot'] = self.detect('station', 'a', self.robots)
         self.begin('stage_arm')
         for r in self.robots:
             self.joint_pubs[r.ns].publish(JointTrajectoryPoint(
@@ -206,6 +340,9 @@ class StationCarry(DualCarry):
         self.begin('stage_drive')
         self.move_bases({r.ns: self.straight(r, self.args.drive_distance) for r in self.robots}, 20.0)
         self.sleep(1.0)
+        if self.perceived:
+            # A marker hidden at the slot leaves the pose from the pre-slot, held by odometry.
+            info['station_at_slot'] = self.detect('station', 'a', self.robots, required=False)
         info['error_after_drive'] = self.slot_errors()
         self.begin('stage_correct')
         need = [r for r in self.robots
@@ -218,6 +355,8 @@ class StationCarry(DualCarry):
         info['error_final'] = self.slot_errors()
         info['panel_shift_mm'] = round(1000 * moved[0], 3)
         self.destroy_timer(watcher)
+        if self.perceived:
+            self.offset = self.leader_offset()
         self.log(f'staging: {json.dumps(info)}')
 
     def set_mode(self, mode):
@@ -233,12 +372,13 @@ class StationCarry(DualCarry):
         os.makedirs(self.args.out, exist_ok=True)
         with open(os.path.join(self.args.out, 'formation.log'), 'w') as log:
             self.formation_stack = subprocess.Popen(
-                ['ros2', 'launch', 'duopal_bringup', 'formation_nav.launch.py'],
+                ['ros2', 'launch', 'duopal_bringup', 'formation_nav.launch.py',
+                 f'use_ground_truth:={str(not self.perceived).lower()}'],
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         # The costmaps need the formation frame before they can activate.
         self.wait_for(lambda: self.trigger(self.fix_cli, 'formation offset').success, 60.0,
                       'formation offset')
-        self.wait_for(self.formation_active, 120.0, 'formation stack')
+        self.wait_for(self.formation_active, 300.0, 'formation stack')
         # Costmaps fill with the first scans.
         self.sleep(3.0)
 
@@ -381,9 +521,50 @@ class StationCarry(DualCarry):
             raise RuntimeError(f'navigation failed, status {result.result().status}')
         self.info['panel_after_navigation'] = [round(v, 4) for v in self.panel_planar()]
 
+    def map_station(self, robot, station):
+        """Station pose in the robot's odom frame from the map and its localization."""
+        m = (self.odom_matrix(robot.ns) @ np.linalg.inv(self.lookup('map', f'{robot.ns}/base_footprint')))
+        x, y, yaw = self.config['stations'][station]
+        return compose((m[0, 3], m[1, 3], roll_pitch_yaw(m)[2]), (x, y, yaw))
+
+    def final_alignment(self):
+        """Panel (leader base + grasp offset) over stand B as seen by the leader's markers."""
+        leader = self.robots[0]
+        info = self.info['alignment'] = {}
+        self.seen_station.pop(leader.ns, None)
+        info['at_start'] = self.detect('station', 'b', [leader], track=True,
+                                       required=False)[leader.ns]
+        fallback = None if leader.ns in self.seen_station else self.map_station(leader, 'b')
+
+        samples = info['samples'] = []
+
+        def error():
+            seen = self.seen_station.get(leader.ns)
+            if seen is not None and (not samples or self.now() - samples[-1]['t'] > 2.0):
+                e = self.perception_error('station', 'b', leader)
+                e['range_m'] = round(math.dist(planar(self.odom[leader.ns])[:2], seen[0][:2]), 2)
+                samples.append(dict(e, t=round(self.now(), 1)))
+            if seen is not None and 'first_seen_range_m' not in info:
+                panel = compose(planar(self.odom[leader.ns]), self.offset)
+                info['first_seen_range_m'] = round(math.hypot(panel[0] - seen[0][0],
+                                                              panel[1] - seen[0][1]), 2)
+            return self.error_to(compose(planar(self.odom[leader.ns]), self.offset),
+                                 seen[0] if seen is not None else fallback)
+        self.formation_leg('leg_into_b', error, 90.0)
+        seen = self.seen_station.get(leader.ns)
+        if seen is None or self.now() - seen[1] > STATION_AGE:
+            raise RuntimeError('station B marker not seen at the end of the leg')
+        info['at_end'] = {'age_s': round(self.now() - seen[1], 2),
+                          'error': self.perception_error('station', 'b', leader)}
+        info['tracking'] = self.detect('station', '', [leader], required=False)[leader.ns]['message']
+
     def arrive(self):
-        target = tuple(self.config['stations']['b'])
-        self.formation_leg('leg_into_b', lambda: self.error_to(self.panel_planar(), target), 90.0)
+        if self.perceived:
+            self.final_alignment()
+        else:
+            target = tuple(self.config['stations']['b'])
+            self.formation_leg('leg_into_b',
+                               lambda: self.error_to(self.panel_planar(), target), 90.0)
         self.info['arrival_error'] = self.placement_error()
         self.log(f'arrival: {self.info["arrival_error"]}')
 
@@ -524,8 +705,12 @@ def main():
     parser.add_argument('--until', default='end', choices=['staging', 'plan', 'lift', 'end'])
     parser.add_argument('--drive-distance', type=float, default=PRE_SLOT,
                         help='straight drive from the pre-slot [m]')
+    parser.add_argument('--world', default='duopal_room.sdf', help='world of the launch')
+    parser.add_argument('--use-ground-truth', nargs='?', const='true', default='false',
+                        help='true panel and station poses instead of perception')
     args, ros_args = parser.parse_known_args()
     args.record_period = 0.05
+    args.use_ground_truth = args.use_ground_truth.lower() == 'true'
     if args.carry_gains is None:
         args.carry_gains = os.path.join(
             get_package_share_directory('duopal_bringup'), 'config', 'carry_gains.yaml')
