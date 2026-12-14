@@ -1,0 +1,436 @@
+"""Runs the mission as a state machine over the action servers.
+
+INIT -> APPROACH -> GRASP -> TRANSPORT -> PLACE -> DONE, and SAFE_STOP from any state when the
+panel breaks or a step fails for good. Approach (with its detections) and grasp are retried once.
+On each transition the lifecycle groups are switched: detectors, the robots' navigation and the
+formation stack. State on /mission/state and /mission/marker, timeline in <out>/timeline.csv.
+"""
+import csv
+import json
+import os
+import threading
+import time
+
+import rclpy
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseArray, Twist
+from lifecycle_msgs.msg import State, Transition
+from lifecycle_msgs.srv import ChangeState, GetState
+from nav2_msgs.srv import ManageLifecycleNodes
+from rcl_interfaces.msg import Parameter as ParameterMsg, ParameterType, ParameterValue
+from rcl_interfaces.srv import SetParameters
+from rclpy.action import ActionClient
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+from visualization_msgs.msg import Marker
+
+from duopal_coordination.dual_carry_test import ROBOTS
+from duopal_interfaces.action import Approach, Grasp, Place, Transport
+from duopal_interfaces.msg import MissionState
+
+LEADER = ROBOTS[0]
+DETECTORS = ('panel_detector', 'station_marker_detector')
+FORMATION_NODES = ('planner_server', 'controller_server', 'behavior_server', 'bt_navigator',
+                   'velocity_smoother')
+ATTEMPTS = 2
+RETRY_DELAY = 2.0
+
+
+class Failed(Exception):
+    pass
+
+
+class Step:
+    """One action goal and what has come back from it."""
+
+    def __init__(self, supervisor, client, goal, name):
+        self.name = name
+        self.phase = ''
+        self.handle = None
+        self.result = None
+        self.status = None
+        self.supervisor = supervisor
+        client.send_goal_async(goal, feedback_callback=self.on_feedback).add_done_callback(
+            self.on_goal)
+
+    def on_feedback(self, message):
+        if message.feedback.phase != self.phase:
+            self.phase = message.feedback.phase
+            self.supervisor.event('step', f'{self.name}: {self.phase}')
+
+    def on_goal(self, future):
+        self.handle = future.result()
+        if not self.handle.accepted:
+            self.status = GoalStatus.STATUS_ABORTED
+            return
+        self.handle.get_result_async().add_done_callback(self.on_result)
+
+    def on_result(self, future):
+        response = future.result()
+        self.result, self.status = response.result, response.status
+
+    def done(self):
+        return self.status is not None
+
+    def succeeded(self):
+        return self.status == GoalStatus.STATUS_SUCCEEDED and self.result.success
+
+    def message(self):
+        return self.result.message if self.result is not None else 'goal rejected'
+
+
+class Supervisor(Node):
+    def __init__(self):
+        super().__init__('mission_supervisor', parameter_overrides=[
+            Parameter('use_sim_time', Parameter.Type.BOOL, True)])
+        param = lambda name, value: self.declare_parameter(name, value).value
+        self.from_station = param('from_station', 'a')
+        self.to_station = param('to_station', 'b')
+        self.auto_start = param('auto_start', True)
+        self.out = param('out', '/tmp/mission')
+        self.state, self.text = 'INIT', 'waiting for the robots'
+        self.started = None
+        self.start_requested = False
+        self.broken = ''
+        self.panel_seen = False
+        self.steps = {}
+        self.lock = threading.Lock()
+        self.clients_cache = {}
+        os.makedirs(self.out, exist_ok=True)
+        self.timeline = open(os.path.join(self.out, 'timeline.csv'), 'w', newline='')
+        self.writer = csv.writer(self.timeline)
+        self.writer.writerow(['sim_t', 'wall_t', 'elapsed', 'state', 'event', 'message'])
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.state_pub = self.create_publisher(MissionState, '/mission/state', latched)
+        self.marker_pub = self.create_publisher(Marker, '/mission/marker', latched)
+        self.create_service(Trigger, '~/start', self.on_start)
+        self.create_subscription(Bool, '/panel_monitor/broken', self.on_broken, latched)
+        self.create_subscription(PoseArray, '/glass_panel/pose',
+                                 lambda m: setattr(self, 'panel_seen', True), 1)
+        self.stop_pubs = [self.create_publisher(Twist, f'/{ns}/coop/cmd_vel', 10)
+                          for ns in ROBOTS]
+        self.stop_pubs.append(self.create_publisher(Twist, '/formation/cmd_vel', 10))
+        self.approach = {ns: ActionClient(self, Approach, f'/{ns}/approach') for ns in ROBOTS}
+        self.grasp = ActionClient(self, Grasp, '/mission/grasp')
+        self.transport = ActionClient(self, Transport, '/mission/transport')
+        self.place = ActionClient(self, Place, '/mission/place')
+        self.create_timer(0.5, self.publish_state)
+
+    def now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def elapsed(self):
+        return 0.0 if self.started is None else self.now() - self.started
+
+    def event(self, kind, message):
+        self.text = message
+        self.get_logger().info(f'[{self.now():8.2f}] {self.state} {kind}: {message}')
+        with self.lock:
+            self.writer.writerow([round(self.now(), 2), round(time.time(), 1),
+                                  round(self.elapsed(), 2), self.state, kind, message])
+            self.timeline.flush()
+
+    def enter(self, state):
+        self.state = state
+        self.steps = {}
+        self.event('state', state)
+        self.publish_state()
+
+    def publish_state(self):
+        step = ', '.join(f'{s.name}: {s.phase}' if len(self.steps) > 1 else s.phase
+                         for s in self.steps.values() if not s.done())
+        msg = MissionState(state=self.state, step=step, elapsed=self.elapsed(), message=self.text)
+        msg.header.stamp = self.get_clock().now().to_msg()
+        self.state_pub.publish(msg)
+        marker = Marker(ns='mission', type=Marker.TEXT_VIEW_FACING,
+                        text=f'{self.state}  {step}\n{msg.elapsed:.0f} s')
+        marker.header.frame_id = 'map'
+        marker.pose.position.y, marker.pose.position.z = 4.0, 2.0
+        marker.scale.z = 0.45
+        marker.color.a = marker.color.r = marker.color.g = marker.color.b = 1.0
+        if self.state == 'SAFE_STOP':
+            marker.color.g = marker.color.b = 0.0
+        self.marker_pub.publish(marker)
+
+    def on_start(self, request, response):
+        self.start_requested = True
+        response.success = self.state == 'INIT'
+        response.message = 'starting' if response.success else f'already in {self.state}'
+        return response
+
+    def on_broken(self, msg):
+        if msg.data and not self.broken:
+            self.broken = 'panel broken'
+            self.event('broken', 'the fragility monitor tripped')
+
+    # Waiting and services
+
+    def wait(self, condition, timeout, what, watch=True):
+        end = time.time() + timeout
+        while not condition():
+            if watch and self.broken and self.state != 'INIT':
+                raise Failed(self.broken)
+            if time.time() > end:
+                raise Failed(f'timeout waiting for {what}')
+            time.sleep(0.05)
+
+    def client(self, kind, name):
+        if name not in self.clients_cache:
+            self.clients_cache[name] = self.create_client(kind, name)
+        return self.clients_cache[name]
+
+    def call(self, kind, name, request, timeout=120.0):
+        client = self.client(kind, name)
+        if not client.wait_for_service(timeout_sec=timeout):
+            raise Failed(f'service {name} unavailable')
+        future = client.call_async(request)
+        self.wait(future.done, timeout, name, watch=False)
+        return future.result()
+
+    # Lifecycle groups
+
+    def node_state(self, node):
+        return self.call(GetState, f'{node}/get_state', GetState.Request()).current_state.id
+
+    def transition(self, node, transition):
+        request = ChangeState.Request(transition=Transition(id=transition))
+        if not self.call(ChangeState, f'{node}/change_state', request).success:
+            raise Failed(f'{node}: lifecycle transition {transition} failed')
+
+    def detectors(self, wanted):
+        """Activates exactly the given '<ns>/<detector>' nodes."""
+        for node in [f'/{ns}/{name}' for ns in ROBOTS for name in DETECTORS]:
+            state = self.node_state(node)
+            if state == State.PRIMARY_STATE_UNCONFIGURED:
+                self.transition(node, Transition.TRANSITION_CONFIGURE)
+                state = State.PRIMARY_STATE_INACTIVE
+            active = state == State.PRIMARY_STATE_ACTIVE
+            if (node in wanted) != active:
+                self.transition(node, Transition.TRANSITION_ACTIVATE if node in wanted
+                                else Transition.TRANSITION_DEACTIVATE)
+                self.event('lifecycle', f'{node} {"active" if node in wanted else "inactive"}')
+
+    def manage(self, group, command, label, check, wanted):
+        """A lifecycle manager command, checked on the state of one of its nodes."""
+        start = time.time()
+        response = self.call(ManageLifecycleNodes, f'{group}/manage_nodes',
+                             ManageLifecycleNodes.Request(command=command), timeout=300.0)
+        if not response.success or self.node_state(check) != wanted:
+            raise Failed(f'{group}: {label} failed')
+        self.event('lifecycle', f'{group} {label} ({time.time() - start:.1f} s wall)')
+
+    def navigation(self, on):
+        command = ManageLifecycleNodes.Request
+        for ns in ROBOTS:
+            group = f'/{ns}/lifecycle_manager_navigation'
+            node = f'/{ns}/bt_navigator'
+            active = self.node_state(node) == State.PRIMARY_STATE_ACTIVE
+            if on and not active:
+                first = self.node_state(node) == State.PRIMARY_STATE_UNCONFIGURED
+                self.manage(group, command.STARTUP if first else command.RESUME, 'active', node,
+                            State.PRIMARY_STATE_ACTIVE)
+            elif not on and active:
+                self.manage(group, command.PAUSE, 'inactive', node, State.PRIMARY_STATE_INACTIVE)
+
+    def configure_formation(self):
+        for name in FORMATION_NODES:
+            node = f'/formation/{name}'
+            if self.node_state(node) == State.PRIMARY_STATE_UNCONFIGURED:
+                self.transition(node, Transition.TRANSITION_CONFIGURE)
+        self.event('lifecycle', '/formation configured')
+
+    def formation(self, on):
+        command = ManageLifecycleNodes.Request
+        node = '/formation/bt_navigator'
+        if (self.node_state(node) == State.PRIMARY_STATE_ACTIVE) == on:
+            return
+        self.manage('/formation/lifecycle_manager_formation',
+                    command.RESUME if on else command.PAUSE, 'active' if on else 'inactive', node,
+                    State.PRIMARY_STATE_ACTIVE if on else State.PRIMARY_STATE_INACTIVE)
+
+    def traffic_mode(self, mode):
+        for ns in ROBOTS:
+            request = SetParameters.Request(parameters=[ParameterMsg(name='mode',
+                value=ParameterValue(type=ParameterType.PARAMETER_STRING, string_value=mode))])
+            client = self.client(SetParameters, f'/{ns}/traffic_rules/set_parameters')
+            if client.service_is_ready():
+                self.call(SetParameters, f'/{ns}/traffic_rules/set_parameters', request)
+
+    # States
+
+    def init(self):
+        actions = [*self.approach.values(), self.grasp, self.transport, self.place]
+        self.wait(lambda: all(a.server_is_ready() for a in actions), 900.0, 'action servers')
+        self.event('ready', 'action servers up')
+
+        def localized():
+            for ns in ROBOTS:
+                client = self.client(Trigger, f'/{ns}/lifecycle_manager_localization/is_active')
+                if not client.service_is_ready():
+                    return False
+                future = client.call_async(Trigger.Request())
+                end = time.time() + 5.0
+                while not future.done() and time.time() < end:
+                    time.sleep(0.05)
+                if not future.done() or not future.result().success:
+                    return False
+            return True
+        self.wait(localized, 900.0, 'localization')
+        self.wait(lambda: self.panel_seen and 'panel_release' not in self.get_node_names(), 600.0,
+                  'the panel on its stand')
+        self.event('ready', 'localization active, panel released')
+        self.detectors(set())
+        self.configure_formation()
+
+    def steps_done(self):
+        self.wait(lambda: all(s.done() for s in self.steps.values()), 7200.0, 'the action result')
+
+    def do_approach(self):
+        self.navigation(True)
+        self.detectors({f'/{ns}/{name}' for ns in ROBOTS for name in DETECTORS})
+        goal = Approach.Goal(station=self.from_station)
+        attempts = dict.fromkeys(ROBOTS, 1)
+        retry_at = {}
+        # Both goals are sent at once (#80).
+        self.steps = {ns: Step(self, self.approach[ns], goal, ns) for ns in ROBOTS}
+        finished = set()
+        while len(finished) < len(ROBOTS):
+            self.wait(lambda: any(s.done() for ns, s in self.steps.items()
+                                  if ns not in finished and ns not in retry_at)
+                      or any(time.time() >= t for t in retry_at.values()), 7200.0, 'the approach')
+            for ns, at in list(retry_at.items()):
+                if time.time() >= at:
+                    del retry_at[ns]
+                    self.steps[ns] = Step(self, self.approach[ns], goal, ns)
+            for ns, step in list(self.steps.items()):
+                if ns in finished or ns in retry_at or not step.done():
+                    continue
+                if step.succeeded():
+                    finished.add(ns)
+                    self.event('result', f'{ns}: in the slot, error '
+                               f'{step.result.slot_error_cm:.2f} cm '
+                               f'{step.result.slot_error_deg:.2f} deg')
+                    self.save_report(f'approach_{ns}_{attempts[ns]}', step.result)
+                    continue
+                self.save_report(f'approach_{ns}_{attempts[ns]}', step.result)
+                if attempts[ns] >= ATTEMPTS:
+                    raise Failed(f'{ns}: approach failed twice: {step.message()}')
+                attempts[ns] += 1
+                self.event('retry', f'{ns}: approach failed ({step.message()}), trying again')
+                retry_at[ns] = time.time() + RETRY_DELAY
+        self.navigation(False)
+        self.detectors(set())
+
+    def run_step(self, client, goal, name, attempt=1):
+        self.steps = {name: Step(self, client, goal, name)}
+        step = self.steps[name]
+        self.steps_done()
+        self.save_report(f'{name}_{attempt}', step.result)
+        return step
+
+    def do_grasp(self):
+        self.traffic_mode('carrying')
+        for attempt in range(1, ATTEMPTS + 1):
+            step = self.run_step(self.grasp, Grasp.Goal(station=self.from_station), 'grasp', attempt)
+            if step.succeeded():
+                self.event('result', f'holding, payload {[round(m, 3) for m in step.result.payload_mass]} kg')
+                return
+            holding = step.result is not None and step.result.holding
+            if holding or self.broken or attempt == ATTEMPTS:
+                raise Failed(f'grasp failed: {step.message()}')
+            self.event('retry', f'grasp failed ({step.message()}), trying again')
+            time.sleep(RETRY_DELAY)
+
+    def do_transport(self):
+        self.detectors({f'/{LEADER}/station_marker_detector'})
+        self.formation(True)
+        # The formation costmaps fill with the first scans.
+        end = self.now() + 3.0
+        self.wait(lambda: self.now() >= end, 600.0, 'the formation costmaps')
+        step = self.run_step(self.transport, Transport.Goal(from_station=self.from_station,
+                                                            to_station=self.to_station),
+                             'transport')
+        if not step.succeeded():
+            raise Failed(f'transport failed: {step.message()}')
+        self.event('result', f'over the stand, error {step.result.alignment_error_cm:.2f} cm '
+                   f'{step.result.alignment_error_deg:.2f} deg')
+        self.formation(False)
+        self.detectors(set())
+
+    def do_place(self):
+        step = self.run_step(self.place, Place.Goal(station=self.to_station), 'place')
+        if not step.succeeded():
+            raise Failed(f'place failed: {step.message()}')
+        self.event('result', f'placed, error {step.result.placement_error_cm:.2f} cm '
+                   f'{step.result.placement_error_deg:.2f} deg')
+        self.traffic_mode('single')
+
+    def save_report(self, name, result):
+        if result is None:
+            return
+        with open(os.path.join(self.out, f'{name}.json'), 'w') as f:
+            json.dump({'success': result.success, 'message': result.message,
+                       'report': json.loads(result.report or '{}')}, f, indent=1)
+
+    def safe_stop(self, reason):
+        """Everything stops; a held panel stays in the grippers."""
+        steps = self.steps
+        self.state = 'SAFE_STOP'
+        self.event('state', reason)
+        for step in steps.values():
+            if step.handle is not None and step.handle.accepted and not step.done():
+                step.handle.cancel_goal_async()
+        for _ in range(10):
+            for pub in self.stop_pubs:
+                pub.publish(Twist())
+            time.sleep(0.05)
+        try:
+            self.wait(lambda: all(s.done() for s in steps.values()), 120.0, 'the cancelled goals',
+                      watch=False)
+            self.navigation(False)
+            self.formation(False)
+            self.detectors(set())
+        except Failed as e:
+            self.event('stop', str(e))
+        self.event('stopped', f'failed: {reason}')
+
+    def run(self):
+        try:
+            self.init()
+            if not self.auto_start:
+                self.event('ready', 'waiting for ~/start')
+                self.wait(lambda: self.start_requested, 1e9, 'start')
+            self.started = self.now()
+            wall = time.time()
+            for state, work in (('APPROACH', self.do_approach), ('GRASP', self.do_grasp),
+                                ('TRANSPORT', self.do_transport), ('PLACE', self.do_place)):
+                self.enter(state)
+                work()
+                if self.broken:
+                    raise Failed(self.broken)
+            self.enter('DONE')
+            total = self.elapsed()
+            self.event('done', f'mission completed in {total:.1f} s simulated, '
+                       f'{time.time() - wall:.0f} s real, RTF {total / (time.time() - wall):.3f}')
+        except Failed as e:
+            self.safe_stop(str(e))
+
+
+def main():
+    rclpy.init()
+    node = Supervisor()
+    executor = MultiThreadedExecutor(num_threads=3)
+    executor.add_node(node)
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
+    try:
+        node.run()
+        spinner.join()
+    except KeyboardInterrupt:
+        pass
+    rclpy.try_shutdown()

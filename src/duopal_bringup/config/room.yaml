@@ -29,6 +29,12 @@ start_zone: {x: [3.2, 6.6], y: [-4.5, -3.3]}
 spawn_poses:
   tiago_1: [6.0, -3.9, 3.14159265]
   tiago_2: [3.7, -3.9, 3.14159265]
+# Mission defaults. Start poses in the start zone: tiago_1, whose slot is farther, leaves in front,
+# so that the two paths to station A do not cross.
+start_poses:
+  tiago_1: [3.7, -3.4, 3.14159265]
+  tiago_2: [6.0, -4.2, 3.14159265]
+mission: {panel_station: a, from_station: a, to_station: b}
 # Mapping run of tiago_1: start pose and waypoints.
 mapping_start: [6.0, -3.9, 0.0]
 mapping_route:

@@ -20,6 +20,7 @@ setup(
         'console_scripts': [
             'approach_server = duopal_mission.approach_server:main',
             'task_server = duopal_mission.task_server:main',
+            'mission_supervisor = duopal_mission.mission_supervisor:main',
         ],
     },
 )

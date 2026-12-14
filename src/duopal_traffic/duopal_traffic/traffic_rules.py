@@ -396,8 +396,8 @@ class TrafficRules(Node):
                 occupied = overlap(place((*p, heading)), polygon)
                 approaching = (speed > self.moving and v @ (polygon.mean(0) - p) > 0
                                and point_segments(p, far) < 1.0)
-                standing = np.linalg.norm(mean) <= self.moving
-                if (occupied and (standing or opposing)) or (approaching and opposing):
+                stopped = np.linalg.norm(mean) <= self.moving
+                if (occupied and (stopped or opposing)) or (approaching and opposing):
                     found['corridor_occupied'] = (entry, f'robot {ident} in {name}')
 
             # R4
