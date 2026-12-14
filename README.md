@@ -11,7 +11,7 @@ counts as broken if the internal force exceeds 15 N or its tilt exceeds 5°.
 
 ![Paths of the two robots and of the panel](media/trajectory.png)
 
-**Video:** VIDEO_LINK · **Rosbag of the reference run:** BAG_LINK
+**[Video of the mission](https://github.com/TheRealSalvo/DUoPAL/releases/download/v1.0/duopal_mission.mp4)** (10x speed) · **[Rosbag of the reference run](https://github.com/TheRealSalvo/DUoPAL/releases/download/v1.0/duopal_reference_run.tar.zst)** (78 MB)
 
 ## 2. Grading map
 
@@ -131,7 +131,7 @@ Runs are not identical. Over three headless runs on this laptop, all successful,
 
 ## 6. Replay without simulating
 
-Download `duopal_reference_run.tar.zst` from BAG_LINK into `~/duopal_ws`, then unpack it on the host:
+Download [`duopal_reference_run.tar.zst`](https://github.com/TheRealSalvo/DUoPAL/releases/download/v1.0/duopal_reference_run.tar.zst) into `~/duopal_ws`, then unpack it on the host:
 
 ```bash
 cd ~/duopal_ws && mkdir -p log_run && tar --zstd -xf duopal_reference_run.tar.zst -C log_run
