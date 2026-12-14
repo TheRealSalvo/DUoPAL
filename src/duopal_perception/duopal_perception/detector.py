@@ -7,20 +7,21 @@ import threading
 import time
 from collections import deque
 
+import cv2
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import Point, PoseStamped
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import CameraInfo, Image, JointState
 from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
-from visualization_msgs.msg import MarkerArray
+from visualization_msgs.msg import Marker, MarkerArray
 
 from duopal_interfaces.srv import Detect
 from duopal_traffic.worlds import world_config
@@ -60,6 +61,24 @@ def yaw_of(m):
     return math.atan2(m[1, 0], m[0, 0])
 
 
+def label(header, ns, ident, position, text):
+    marker = Marker(header=header, ns=ns, id=ident, type=Marker.TEXT_VIEW_FACING, text=text)
+    x, y, z = map(float, position)
+    marker.pose.position.x, marker.pose.position.y, marker.pose.position.z = x, y, z
+    marker.scale.z = 0.16
+    marker.color.r = marker.color.g = marker.color.b = marker.color.a = 1.0
+    return marker
+
+
+def line(header, ns, ident, points, width):
+    marker = Marker(header=header, ns=ns, id=ident, type=Marker.LINE_STRIP)
+    marker.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in points]
+    marker.pose.orientation.w = 1.0
+    marker.scale.x = width
+    marker.color.g = marker.color.a = 1.0
+    return marker
+
+
 def mean_pose(poses):
     """Median position and mean heading of (x, y, z, yaw) samples."""
     p = np.array(poses)
@@ -80,6 +99,10 @@ class Detector(Node):
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.head = {}
+        self.camera = None
+        # Image of the last detection with its outline [px] and caption, camera position in odom.
+        self.view = None
+        self.eye = np.zeros(3)
         self.latest = None
         self.lock = threading.Lock()
         self.station = None
@@ -88,6 +111,9 @@ class Detector(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pose_pub = self.create_publisher(PoseStamped, f'perception/{topic}', latched)
         self.marker_pub = self.create_publisher(MarkerArray, f'perception/{topic}_markers', latched)
+        self.image_pub = self.create_publisher(Image, 'perception/image', latched)
+        self.create_subscription(CameraInfo, 'head_front_camera/camera_info', self.on_info, 1,
+                                 callback_group=self.group)
         self.head_pub = self.create_publisher(
             JointTrajectory, 'head_controller/joint_trajectory', 10)
         self.create_subscription(JointState, 'joint_states', self.on_joints, 1,
@@ -107,6 +133,25 @@ class Detector(Node):
         for name, position in zip(msg.name, msg.position):
             if name in HEAD_JOINTS:
                 self.head[name] = position
+
+    def on_info(self, msg):
+        self.camera = np.array(msg.k).reshape(3, 3)
+
+    def publish_image(self):
+        if self.view is None:
+            return
+        image, outline, caption = self.view
+        image = np.ascontiguousarray(image)
+        pixels = np.round(outline).astype(np.int32)
+        cv2.polylines(image, [pixels], True, (0, 255, 0), 3)
+        cv2.rectangle(image, (0, 0), (image.shape[1], 34), (0, 0, 0), -1)
+        cv2.putText(image, f'{self.ns}: {caption}', (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65,
+                    (0, 255, 0), 2)
+        msg = Image(height=image.shape[0], width=image.shape[1], encoding='rgb8',
+                    step=3 * image.shape[1], data=image.tobytes())
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = f'{self.ns}/head_front_camera_color_optical_frame'
+        self.image_pub.publish(msg)
 
     def on_frame(self, msg):
         self.latest = msg
@@ -175,6 +220,7 @@ class Detector(Node):
         msg.pose.orientation.z, msg.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         self.pose_pub.publish(msg)
         self.marker_pub.publish(self.markers(msg))
+        self.publish_image()
         return msg
 
     def on_detect(self, request, response):

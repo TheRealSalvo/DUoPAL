@@ -3,10 +3,10 @@ import math
 
 import cv2
 import numpy as np
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import Image
 from visualization_msgs.msg import Marker, MarkerArray
 
-from duopal_perception.detector import Detector, run, yaw_of
+from duopal_perception.detector import Detector, label, line, run
 
 # Marker side in the image below which the pose is not used, and the reprojection limit [px].
 MIN_SIDE = 12.0
@@ -28,13 +28,8 @@ class StationMarkerDetector(Detector):
         half = self.markers_config['size'] / 2
         self.corners = np.array([[-half, half, 0], [half, half, 0],
                                  [half, -half, 0], [-half, -half, 0]], np.float32)
-        self.camera = None
         self.seen = None
-        self.create_subscription(CameraInfo, 'head_front_camera/camera_info', self.on_info, 1,
-                                 callback_group=self.group)
-
-    def on_info(self, msg):
-        self.camera = np.array(msg.k).reshape(3, 3)
+        self.centre = np.zeros(3)
 
     def facing_marker(self):
         """Marker (position, outward heading) on the face turned towards the robot."""
@@ -91,25 +86,36 @@ class StationMarkerDetector(Detector):
         station_yaw = math.atan2(normal[1], normal[0]) - yaw
         c, s = math.cos(station_yaw), math.sin(station_yaw)
         self.seen = (ident, side, float(np.linalg.norm(position)))
+        self.eye, self.centre = odom[:3, 3], centre[:3]
+        rgb = image if msg.encoding == 'rgb8' else image[:, :, ::-1]
+        self.view = (rgb.copy(), pixels,
+                     'ArUco %d (station %s) at %.2f m' % (ident, self.station, self.seen[2]))
         return (centre[0] - c * x + s * y, centre[1] - s * x - c * y, 0.0, station_yaw), error
 
     def describe(self):
         return 'marker %d, %.0f px, range %.2f m' % self.seen
 
     def markers(self, pose):
+        ident = self.seen[0]
         out = MarkerArray()
+        found = Marker(header=pose.header, ns=f'{self.ns}/aruco', type=Marker.SPHERE)
+        x, y, z = map(float, self.centre)
+        found.pose.position.x, found.pose.position.y, found.pose.position.z = x, y, z
+        found.pose.orientation.w = 1.0
+        found.scale.x = found.scale.y = found.scale.z = 0.14
+        found.color.g = found.color.a = 1.0
+        side = -0.45 if self.ns == 'tiago_1' else -0.65
+        out.markers += [found,
+                        line(pose.header, f'{self.ns}/aruco', 1, [self.eye, self.centre], 0.012),
+                        label(pose.header, f'{self.ns}/aruco', 2, (x, y + side, z + 0.3),
+                              f'{self.ns}: ArUco {ident} recognised')]
         frame = Marker(header=pose.header, ns=f'{self.ns}/station', type=Marker.ARROW,
                        pose=pose.pose)
         frame.scale.x, frame.scale.y, frame.scale.z = 0.5, 0.04, 0.04
-        text = Marker(header=pose.header, ns=f'{self.ns}/station', id=1,
-                      type=Marker.TEXT_VIEW_FACING, text=f'{self.ns}: station {self.station}')
-        text.pose.position.x, text.pose.position.y = pose.pose.position.x, pose.pose.position.y
-        text.pose.position.z = 0.05 if self.ns == 'tiago_1' else 0.2
-        text.scale.z = 0.12
-        for marker in (frame, text):
-            colour = marker.color
-            colour.r, colour.g, colour.a = (1.0, 0.0, 1.0) if self.ns == 'tiago_1' else (1.0, 0.6, 1.0)
-            out.markers.append(marker)
+        colour = frame.color
+        colour.r, colour.g, colour.b = (0.8, 0.0, 1.0) if self.ns == 'tiago_1' else (0.6, 0.3, 1.0)
+        colour.a = 1.0
+        out.markers.append(frame)
         return out
 
 
