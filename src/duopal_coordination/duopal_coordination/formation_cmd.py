@@ -32,21 +32,32 @@ class FormationCmd(Node):
         except TransformException:
             return
         t = tf_matrix(tf)
-        rx, ry, yaw = t[0, 3], t[1, 3], roll_pitch_yaw(t)[2]
-        vx, vy, w = msg.linear.x, msg.linear.y, msg.angular.z
-        speed = math.hypot(vx, vy)
-        k = min(1.0, self.max_linear / max(speed, 1e-9), self.max_angular / max(abs(w), 1e-9))
-        vx, vy, w = k * vx, k * vy, k * w
-        # The leader and, on the opposite side of the centre, the follower.
-        fastest = max(math.hypot(vx - w * s * ry, vy + w * s * rx) for s in (1.0, -1.0))
-        k = min(1.0, self.max_base / max(fastest, 1e-9))
-        vx, vy, w = k * vx, k * vy, k * w
-        lx, ly = vx - w * ry, vy + w * rx
         out = Twist()
-        out.linear.x = float(math.cos(yaw) * lx + math.sin(yaw) * ly)
-        out.linear.y = float(-math.sin(yaw) * lx + math.cos(yaw) * ly)
-        out.angular.z = float(w)
+        out.linear.x, out.linear.y, out.angular.z = leader_velocity(
+            (msg.linear.x, msg.linear.y, msg.angular.z), (t[0, 3], t[1, 3], roll_pitch_yaw(t)[2]),
+            (self.max_linear, self.max_angular, self.max_base))
         self.pub.publish(out)
+
+
+def leader_velocity(command, leader, limits):
+    """Leader base velocity (vx, vy, wz) for a twist of the formation frame.
+
+    leader: (x, y, yaw) of the leader base in the formation frame; limits: speed and turn rate of
+    the formation, speed of either base.
+    """
+    vx, vy, w = command
+    rx, ry, yaw = leader
+    max_linear, max_angular, max_base = limits
+    speed = math.hypot(vx, vy)
+    k = min(1.0, max_linear / max(speed, 1e-9), max_angular / max(abs(w), 1e-9))
+    vx, vy, w = k * vx, k * vy, k * w
+    # The leader and, on the opposite side of the centre, the follower.
+    fastest = max(math.hypot(vx - w * s * ry, vy + w * s * rx) for s in (1.0, -1.0))
+    k = min(1.0, max_base / max(fastest, 1e-9))
+    vx, vy, w = k * vx, k * vy, k * w
+    lx, ly = vx - w * ry, vy + w * rx
+    return (float(math.cos(yaw) * lx + math.sin(yaw) * ly),
+            float(-math.sin(yaw) * lx + math.cos(yaw) * ly), float(w))
 
 
 def main():

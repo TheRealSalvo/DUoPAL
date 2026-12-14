@@ -12,6 +12,7 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
+    tests_require=['pytest'],
     maintainer='TheRealSalvo',
     maintainer_email='salva0729@gmail.com',
     description='Panel pose from RGB-D and station pose from ArUco markers',

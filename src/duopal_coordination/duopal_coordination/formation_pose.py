@@ -80,8 +80,7 @@ class FormationPose(Node):
 
     def update_offset(self):
         """Panel centre in the leader's base (x, y, yaw) for the present arm configuration."""
-        panel = self.wrist() @ self.grasp
-        self.offset = (float(panel[0, 3]), float(panel[1, 3]), roll_pitch_yaw(panel)[2])
+        self.offset = panel_offset(self.wrist(), self.grasp)
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = f'{self.leader}/base_footprint'
@@ -114,18 +113,29 @@ class FormationPose(Node):
     def on_odometry(self, msg):
         if self.offset is None:
             return
-        # Velocity of the panel centre, a point fixed to the leader, in the formation frame.
-        x, y, yaw = self.offset
         v, w = msg.twist.twist.linear, msg.twist.twist.angular.z
-        vx, vy = v.x - w * y, v.y + w * x
         out = Odometry()
         out.header.stamp = msg.header.stamp
         out.header.frame_id = 'map'
         out.child_frame_id = FRAME
-        out.twist.twist.linear.x = math.cos(yaw) * vx + math.sin(yaw) * vy
-        out.twist.twist.linear.y = -math.sin(yaw) * vx + math.cos(yaw) * vy
-        out.twist.twist.angular.z = w
+        (out.twist.twist.linear.x, out.twist.twist.linear.y,
+         out.twist.twist.angular.z) = offset_velocity(self.offset, (v.x, v.y, w))
         self.odom_pub.publish(out)
+
+
+def panel_offset(wrist, grasp):
+    """(x, y, yaw) of the panel centre in the leader base: wrist pose times the fixed grasp."""
+    panel = wrist @ grasp
+    return float(panel[0, 3]), float(panel[1, 3]), roll_pitch_yaw(panel)[2]
+
+
+def offset_velocity(offset, velocity):
+    """Twist of the frame at offset on the leader, in that frame, from the leader's twist."""
+    x, y, yaw = offset
+    vx, vy, w = velocity
+    vx, vy = vx - w * y, vy + w * x
+    return (math.cos(yaw) * vx + math.sin(yaw) * vy,
+            -math.sin(yaw) * vx + math.cos(yaw) * vy, float(w))
 
 
 def pose_matrix_inverse(m):

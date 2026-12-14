@@ -12,6 +12,7 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
+    tests_require=['pytest'],
     maintainer='TheRealSalvo',
     maintainer_email='salva0729@gmail.com',
     description='F/T processing, panel handling and cooperative carry',
