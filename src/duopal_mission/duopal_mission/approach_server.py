@@ -19,6 +19,7 @@ from duopal_coordination.dual_carry_test import Q_CARRY
 from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, tf_matrix, wrap
 from duopal_coordination.single_grasp_test import CART_CTRL, JOINT_CTRL, duration
 from duopal_coordination.stations import PRE_SLOT, compose, panel_in_slot, slot_pose
+from duopal_coordination.waits import SimWaits
 from duopal_description.urdf_tools import ARM_TUCK
 from duopal_interfaces.action import Approach
 from duopal_interfaces.msg import ArmControllerState
@@ -51,7 +52,7 @@ class Robot:
                                          f'/{ns}/controller_manager/switch_controller')
 
 
-class ApproachServer(Node, Mission):
+class ApproachServer(SimWaits, Mission, Node):
     def __init__(self):
         super().__init__('approach_server', parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
@@ -79,34 +80,6 @@ class ApproachServer(Node, Mission):
 
     def check_break(self):
         self.check_cancel()
-
-    def sleep(self, dt):
-        t0 = self.now()
-        end = time.time() + 40.0 * dt + 20.0
-        while self.now() - t0 < dt and time.time() < end:
-            self.check_break()
-            time.sleep(0.01)
-
-    def wait_for(self, cond, timeout, what=None):
-        end = time.time() + timeout
-        while not cond() and time.time() < end:
-            self.check_break()
-            time.sleep(0.02)
-        ok = cond()
-        if not ok and what:
-            raise RuntimeError(f'timeout waiting for {what}')
-        return ok
-
-    def call(self, client, request, timeout=30.0):
-        if not client.wait_for_service(timeout_sec=timeout):
-            raise RuntimeError(f'service {client.srv_name} unavailable')
-        future = client.call_async(request)
-        end = time.time() + timeout
-        while not future.done() and time.time() < end:
-            time.sleep(0.01)
-        if not future.done():
-            raise RuntimeError(f'service {client.srv_name} timed out')
-        return future.result()
 
     def safe_stop(self):
         if self.nav_handle is not None:
@@ -148,8 +121,7 @@ class ApproachServer(Node, Mission):
         self.wait_for(lambda: self.robot.q is not None, 10.0, 'joint state')
 
     def navigate(self, goal):
-        if not self.nav.wait_for_server(timeout_sec=60.0):
-            raise RuntimeError('no navigator')
+        self.wait_for(self.nav.server_is_ready, 60.0, 'the navigator')
         self.remaining = 0.0
 
         def on_feedback(message):

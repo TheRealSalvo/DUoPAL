@@ -29,6 +29,7 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, tf_matrix, wrap
+from duopal_coordination.waits import SimWaits
 from duopal_coordination.single_grasp_test import (CART_CTRL, FINGER_CLOSE, FINGER_LENGTH,
                                                    FINGER_OPEN, GRASP_DEPTH, JOINT_CTRL,
                                                    PREGRASP_OFFSET, duration, mat_to_quat)
@@ -107,7 +108,7 @@ class Robot:
         return point(self.state[CART_CTRL].ee_pose_ref.position)
 
 
-class DualCarry(Node):
+class DualCarry(SimWaits, Node):
     def __init__(self, args, name='dual_carry_test'):
         super().__init__(name, parameter_overrides=[
             RosParameter('use_sim_time', RosParameter.Type.BOOL, True)])
@@ -156,34 +157,6 @@ class DualCarry(Node):
     def check_break(self):
         if self.break_info is not None and self.abort_on_break:
             raise Broken(self.break_info['reason'])
-
-    def sleep(self, dt):
-        t0 = self.now()
-        end = time.time() + 40.0 * dt + 20.0
-        while self.now() - t0 < dt and time.time() < end:
-            self.check_break()
-            time.sleep(0.005)
-
-    def wait_for(self, cond, timeout, what=None):
-        end = time.time() + timeout
-        while not cond() and time.time() < end:
-            self.check_break()
-            time.sleep(0.02)
-        ok = cond()
-        if not ok and what:
-            raise RuntimeError(f'timeout waiting for {what}')
-        return ok
-
-    def call(self, client, request, timeout=30.0):
-        if not client.wait_for_service(timeout_sec=timeout):
-            raise RuntimeError(f'service {client.srv_name} unavailable')
-        future = client.call_async(request)
-        end = time.time() + timeout
-        while not future.done() and time.time() < end:
-            time.sleep(0.01)
-        if not future.done():
-            raise RuntimeError(f'service {client.srv_name} timed out')
-        return future.result()
 
     def trigger(self, client, label):
         res = self.call(client, Trigger.Request())

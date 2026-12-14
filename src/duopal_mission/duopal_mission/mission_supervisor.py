@@ -30,6 +30,7 @@ from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker
 
 from duopal_coordination.dual_carry_test import ROBOTS
+from duopal_coordination.waits import Deadline
 from duopal_interfaces.action import Approach, Grasp, Place, Transport
 from duopal_interfaces.msg import MissionState
 
@@ -181,13 +182,20 @@ class Supervisor(Node):
     # Waiting and services
 
     def wait(self, condition, timeout, what, watch=True):
-        end = time.time() + timeout
+        deadline = Deadline(self.now, timeout)
         while not condition():
             if watch and self.broken and self.state != 'INIT':
                 raise Failed(self.broken)
-            if time.time() > end:
-                raise Failed(f'timeout waiting for {what}')
+            if deadline.expired():
+                raise Failed(f'timeout waiting for {what} ({deadline.reason})')
             time.sleep(0.05)
+
+    def sleep(self, dt):
+        deadline = Deadline(self.now, dt)
+        while not deadline.expired():
+            time.sleep(0.01)
+        if deadline.on_safety_limit():
+            raise Failed(f'pause ended by the {deadline.reason}')
 
     def client(self, kind, name):
         if name not in self.clients_cache:
@@ -196,8 +204,7 @@ class Supervisor(Node):
 
     def call(self, kind, name, request, timeout=120.0):
         client = self.client(kind, name)
-        if not client.wait_for_service(timeout_sec=timeout):
-            raise Failed(f'service {name} unavailable')
+        self.wait(client.service_is_ready, timeout, f'service {name}', watch=False)
         future = client.call_async(request)
         self.wait(future.done, timeout, name, watch=False)
         return future.result()
@@ -284,8 +291,8 @@ class Supervisor(Node):
                 if not client.service_is_ready():
                     return False
                 future = client.call_async(Trigger.Request())
-                end = time.time() + 5.0
-                while not future.done() and time.time() < end:
+                deadline = Deadline(self.now, 5.0)
+                while not future.done() and not deadline.expired():
                     time.sleep(0.05)
                 if not future.done() or not future.result().success:
                     return False
@@ -312,9 +319,9 @@ class Supervisor(Node):
         while len(finished) < len(ROBOTS):
             self.wait(lambda: any(s.done() for ns, s in self.steps.items()
                                   if ns not in finished and ns not in retry_at)
-                      or any(time.time() >= t for t in retry_at.values()), 7200.0, 'the approach')
+                      or any(self.now() >= t for t in retry_at.values()), 7200.0, 'the approach')
             for ns, at in list(retry_at.items()):
-                if time.time() >= at:
+                if self.now() >= at:
                     del retry_at[ns]
                     self.steps[ns] = Step(self, self.approach[ns], goal, ns)
             for ns, step in list(self.steps.items()):
@@ -333,7 +340,7 @@ class Supervisor(Node):
                     raise Failed(f'approach of {ns} failed twice: {step.message()}')
                 attempts[ns] += 1
                 self.event('retry', f'{ns}: approach failed ({step.message()}), trying again')
-                retry_at[ns] = time.time() + RETRY_DELAY
+                retry_at[ns] = self.now() + RETRY_DELAY
         self.navigation(False)
         self.detectors(set())
 
@@ -364,14 +371,13 @@ class Supervisor(Node):
             if attempt == ATTEMPTS:
                 raise Failed(f'grasp failed twice: {step.message()}')
             self.event('retry', f'grasp failed ({step.message()}), trying again')
-            time.sleep(RETRY_DELAY)
+            self.sleep(RETRY_DELAY)
 
     def do_transport(self):
         self.detectors({f'/{LEADER}/station_marker_detector'})
         self.formation(True)
         # The formation costmaps fill with the first scans.
-        end = self.now() + 3.0
-        self.wait(lambda: self.now() >= end, 600.0, 'the formation costmaps')
+        self.sleep(3.0)
         step = self.run_step(self.transport, Transport.Goal(from_station=self.from_station,
                                                             to_station=self.to_station),
                              'transport')
@@ -407,8 +413,8 @@ class Supervisor(Node):
         steps = self.steps
         if 'panel broken' in reason and not self.broken:
             # The server saw the break first; the monitor's reason is on its way.
-            end = time.time() + 2.0
-            while not self.broken and time.time() < end:
+            deadline = Deadline(self.now, 2.0)
+            while not self.broken and not deadline.expired():
                 time.sleep(0.05)
         reason = self.broken or reason
         self.reason = reason

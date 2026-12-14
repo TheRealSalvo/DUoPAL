@@ -18,6 +18,7 @@ from tf2_ros import TransformException
 from duopal_coordination.dual_carry_test import Broken
 from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, transform, wrap
 from duopal_coordination.stations import compose, slot_pose
+from duopal_coordination.waits import Deadline
 from duopal_interfaces.srv import Detect
 
 DRIVE_SPEED = 0.1
@@ -173,8 +174,7 @@ class Mission:
         futures = {}
         for r in robots:
             client = self.detectors[r.ns][what]
-            if not client.wait_for_service(timeout_sec=30.0):
-                raise RuntimeError(f'{r.ns}: no {what} detector')
+            self.wait_for(client.service_is_ready, 30.0, f'{r.ns} {what} detector')
             futures[r.ns] = client.call_async(request)
         self.wait_for(lambda: all(f.done() for f in futures.values()), 300.0, f'{what} detection')
         out = {}
@@ -232,12 +232,11 @@ class Mission:
     def move_bases(self, commands, timeout):
         """Publishes each robot's (vx, vy, wz) until its command function returns None."""
         pending = dict(commands)
-        end = self.now() + timeout
-        wall = time.time() + 20.0 * timeout + 30.0
+        deadline = Deadline(self.now, timeout)
         while pending:
             self.check_break()
-            if self.now() > end or time.time() > wall:
-                raise RuntimeError(f'base motion timed out: {list(pending)}')
+            if deadline.expired():
+                raise RuntimeError(f'base motion timed out ({deadline.reason}): {list(pending)}')
             for robot in self.robots:
                 if robot.ns not in pending:
                     continue

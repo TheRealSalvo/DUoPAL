@@ -27,6 +27,7 @@ from duopal_coordination.single_grasp_test import (CART_CTRL, FINGER_LENGTH, FIN
                                                    GRASP_DEPTH, JOINT_CTRL, PREGRASP_OFFSET,
                                                    duration)
 from duopal_coordination.stations import compose
+from duopal_coordination.waits import Deadline
 from duopal_description.urdf_tools import ARM_TUCK
 from duopal_interfaces.action import Grasp, Place, Transport
 from duopal_interfaces.msg import TrafficFlags
@@ -262,14 +263,13 @@ class TaskServer(DualCarry, Mission):
         """Drives the formation until error() = (dx, dy, dyaw) in its own frame vanishes."""
         self.begin(name)
         command = np.zeros(3)
-        end, last = self.now() + timeout, self.now()
-        wall = time.time() + 20.0 * timeout + 30.0
+        deadline, last = Deadline(self.now, timeout), self.now()
         settled = None
         while True:
             self.check_break()
             now = self.now()
-            if now > end or time.time() > wall:
-                raise RuntimeError(f'{name} timed out, error {error()}')
+            if deadline.expired():
+                raise RuntimeError(f'{name} timed out ({deadline.reason}), error {error()}')
             dx, dy, dyaw = error()
             distance = math.hypot(dx, dy)
             done = distance < LEG_GOAL[0] and abs(dyaw) < LEG_GOAL[1]
@@ -294,8 +294,7 @@ class TaskServer(DualCarry, Mission):
 
     def navigate(self, goal):
         self.begin('navigate')
-        if not self.nav_cli.wait_for_server(timeout_sec=60.0):
-            raise RuntimeError('no formation navigator')
+        self.wait_for(self.nav_cli.server_is_ready, 60.0, 'the formation navigator')
         for _ in range(20):
             handle = self.wait_future(self.nav_cli.send_goal_async(
                 NavigateToPose.Goal(pose=goal_pose(*goal))), 30.0, 'navigation goal')
