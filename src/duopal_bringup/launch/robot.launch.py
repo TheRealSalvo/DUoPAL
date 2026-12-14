@@ -56,8 +56,10 @@ def bridge_entries(ns, base_type, camera, on_demand=False):
                'gz_type_name': f'ignition.msgs.{t}', 'direction': 'GZ_TO_ROS'}
               for r, g, t in entries]
     if on_demand:
-        # Gazebo renders a camera only while one of its topics is subscribed.
-        cameras = {r for r, _, _ in CAMERA}
+        # Gazebo renders a camera only while an image or cloud is subscribed. camera_info stays
+        # subscribed, so the sensor keeps its schedule; otherwise the next subscriber waits while
+        # the skipped frames are rendered, one per physics step.
+        cameras = {r for r, _, t in CAMERA if t != 'CameraInfo'}
         for topic in topics:
             topic['lazy'] = topic['ros_topic_name'] in cameras
     return [ground_truth] + topics
