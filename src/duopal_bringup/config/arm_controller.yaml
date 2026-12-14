@@ -1,3 +1,4 @@
+# From PAL Robotics tiago_robot (Apache-2.0). Modified 2026 by Salvatore Attanasio (DUoPAL).
 /**/arm_controller:
   ros__parameters:
     type: joint_trajectory_controller/JointTrajectoryController

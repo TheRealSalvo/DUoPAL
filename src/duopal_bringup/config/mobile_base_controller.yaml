@@ -1,3 +1,4 @@
+# From PAL Robotics pmb2_robot (Apache-2.0). Modified 2026 by Salvatore Attanasio (DUoPAL).
 /**/mobile_base_controller:
   ros__parameters:
     type: diff_drive_controller/DiffDriveController

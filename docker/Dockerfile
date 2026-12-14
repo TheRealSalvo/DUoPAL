@@ -1,4 +1,5 @@
 # DUoPAL image, based on the Robotics Lab course Dockerfile.
+# Modified 2026 by Salvatore Attanasio (DUoPAL).
 # PAL/TIAGo description packages are vendored in the repo (src/);
 # the project workspace (~/duopal_ws) is bind-mounted.
 

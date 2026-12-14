@@ -1,4 +1,5 @@
 #!/bin/bash
+# From the Robotics Lab course ros2_docker_scripts. Modified 2026 by Salvatore Attanasio (DUoPAL).
 
 if [[ ($# -eq 0 ) ]]
 then

@@ -1,4 +1,5 @@
 #!/bin/bash
+# From the Robotics Lab course ros2_docker_scripts. Modified 2026 by Salvatore Attanasio (DUoPAL).
 # Set DETACH=1 to start the container in background (e.g. for docker exec from an agent).
 
 if [[ ( $@ == "--help") ||  $@ == "-h" ]]

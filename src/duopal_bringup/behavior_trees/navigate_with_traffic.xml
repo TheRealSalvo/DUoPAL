@@ -1,6 +1,7 @@
 <!--
   Nav2's navigate_to_pose_w_replanning_and_recovery with the traffic rules around path following:
   e-stop (with a back-off when it lasts), give way (R1, R3, R5), keep right when head-on (R2).
+  Derived from nav2_bt_navigator (Apache-2.0). Modified 2026 by Salvatore Attanasio (DUoPAL).
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">

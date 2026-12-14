@@ -1,4 +1,5 @@
 // Copyright 2022, ICube Laboratory, University of Strasbourg
+// Modified 2026 by Salvatore Attanasio (DUoPAL).
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.

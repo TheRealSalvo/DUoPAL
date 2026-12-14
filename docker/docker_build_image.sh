@@ -1,4 +1,5 @@
 #!/bin/bash
+# From the Robotics Lab course ros2_docker_scripts. Modified 2026 by Salvatore Attanasio (DUoPAL).
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
