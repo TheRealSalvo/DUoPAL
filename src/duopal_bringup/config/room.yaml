@@ -7,6 +7,15 @@ stations:
 # The carrying pair leaves and reaches a station sideways, with the stand between its bases:
 # offset of the start and end of that straight leg in the station frame.
 station_leg: [0.0, 1.5, 0.0]
+# ArUco markers on the short faces of the stand bases: black square side, white plate side and
+# centre height [m]; per station, marker id: x, y, outward heading in the station frame.
+markers:
+  dictionary: DICT_4X4_50
+  size: 0.20
+  plate: 0.25
+  z: 0.365
+  a: {0: [-0.301, 0.0, 3.14159265], 1: [0.301, 0.0, 0.0]}
+  b: {2: [-0.301, 0.0, 3.14159265], 3: [0.301, 0.0, 0.0]}
 # Approach slot of each robot in the station frame.
 slots:
   tiago_1: [-1.25, 0.30, 0.0]

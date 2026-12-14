@@ -19,6 +19,7 @@ setup(
     entry_points={
         'console_scripts': [
             'panel_detector = duopal_perception.panel_detector:main',
+            'station_marker_detector = duopal_perception.station_marker_detector:main',
         ],
     },
 )

@@ -204,5 +204,25 @@
       <uri>model://panel_stand</uri>
       <pose>4.5 -1.5 0 0 0 0</pose>
     </include>
+    <include>
+      <name>aruco_marker_0</name>
+      <uri>model://aruco_marker_0</uri>
+      <pose>-4.801 -1.5 0.365 0 0 3.14159265</pose>
+    </include>
+    <include>
+      <name>aruco_marker_1</name>
+      <uri>model://aruco_marker_1</uri>
+      <pose>-4.199 -1.5 0.365 0 0 0</pose>
+    </include>
+    <include>
+      <name>aruco_marker_2</name>
+      <uri>model://aruco_marker_2</uri>
+      <pose>4.199 -1.5 0.365 0 0 3.14159265</pose>
+    </include>
+    <include>
+      <name>aruco_marker_3</name>
+      <uri>model://aruco_marker_3</uri>
+      <pose>4.801 -1.5 0.365 0 0 0</pose>
+    </include>
   </world>
 </sdf>
