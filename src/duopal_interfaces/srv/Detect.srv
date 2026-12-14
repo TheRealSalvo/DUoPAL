@@ -1,0 +1,13 @@
+# Station the robot looks at, "a" or "b"; empty stops tracking.
+string station
+# Keep the head on the station and keep publishing after the answer.
+bool track
+---
+bool success
+string message
+geometry_msgs/PoseStamped pose
+uint32 frames
+# Simulated time spent, head motion included [s].
+float64 duration
+# Panel: largest side length error [m]. Marker: reprojection error [px].
+float64 quality
