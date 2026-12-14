@@ -106,7 +106,21 @@ ros2 run duopal_bringup mission_report.py ~/duopal_ws/log_run/bag ~/duopal_ws/lo
 
 ### Reference run
 
-RESULTS_TABLE
+Headless run of the room mission on the laptop above (also in [media/metrics.md](media/metrics.md)):
+
+**Result: SUCCESS**. 324.3 s simulated, 1306.1 s real (RTF 0.248).
+
+Errors and distances are from the simulator ground truth; "perceived" is what the robots measured themselves.
+
+| Criterion | Value | Perceived | Limit | Result |
+|---|---|---|---|---|
+| Final state | DONE |  | DONE | pass |
+| Slot error, tiago_1 | 1.43 cm / -0.43 deg | 0.59 cm / 0.57 deg | <= 3 cm / 3 deg | pass |
+| Slot error, tiago_2 | 1.26 cm / 0.18 deg | 0.78 cm / -0.17 deg | <= 3 cm / 3 deg | pass |
+| Panel placement error on stand B | 0.86 cm / -0.48 deg | 0.47 cm / -0.51 deg | <= 3 cm / 3 deg | pass |
+| Peak internal force, \|F_int\| | 3.421 N |  | < 15 N | pass |
+| Peak panel tilt | 0.109 deg |  | < 5 deg | pass |
+| Minimum robot-robot distance (footprints) | 1.608 m |  | >= 0.6 m | pass |
 
 ![Time per mission state](media/timeline.png)
 
@@ -114,11 +128,75 @@ RESULTS_TABLE
 
 ## 6. Replay without simulating
 
-REPLAY
+Download `duopal_reference_run.tar.zst` from BAG_LINK into `~/duopal_ws`, then unpack it on the host:
+
+```bash
+cd ~/duopal_ws && mkdir -p log_run && tar --zstd -xf duopal_reference_run.tar.zst -C log_run
+```
+
+The workspace must be built (section 3). In two shells of the container:
+
+```bash
+ros2 bag play ~/duopal_ws/log_run/duopal_reference_run/bag -r 2
+```
+
+```bash
+rviz2 -d $(ros2 pkg prefix duopal_bringup)/share/duopal_bringup/rviz/mission.rviz --ros-args -p use_sim_time:=true
+```
+
+Start RViz right after the player. The bag holds simulated time, so `-r 1` plays at the speed of the simulation. The
+two camera views stay empty: images are not recorded. The report of section 5 can be rebuilt from the same download:
+
+```bash
+cd ~/duopal_ws/log_run/duopal_reference_run && ros2 run duopal_bringup mission_report.py bag run report
+```
 
 ## 7. Single robot
 
-SINGLE
+One TIAGo in an empty world, with the base and the arm controllers commanded through topics.
+
+```bash
+ros2 launch duopal_bringup demo_single.launch.py                              # Gazebo window and RViz
+ros2 launch duopal_bringup demo_single.launch.py gui:=false rviz:=false       # headless
+```
+
+Wait for `arms holding` in the output; run the commands below in a second shell of the container. In RViz the arm can
+also be moved with the marker on the gripper (right click for the menu).
+
+**Base**, with the keyboard (`i` `,` forward and back, `j` `l` turn, `J` `L` strafe, `k` stop):
+
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.3 -p turn:=0.5 \
+  -r cmd_vel:=/tiago_1/mobile_base_controller/reference_unstamped
+```
+
+**Joint impedance controller** (active at start): the seven joint positions [rad] and the duration of the motion.
+
+```bash
+ros2 topic pub --once /tiago_1/arm_joint_impedance_controller/joint_goal trajectory_msgs/msg/JointTrajectoryPoint \
+  "{positions: [0.6, 0.2, -1.0, 1.5, 0.0, 0.6, 0.0], time_from_start: {sec: 4}}"
+```
+
+The first and fourth joints move and the arm stops at the goal.
+
+**Cartesian impedance controller**: switch to it, then send the pose of the gripper in the torso frame.
+
+```bash
+ros2 control switch_controllers -c /tiago_1/controller_manager \
+  --deactivate arm_joint_impedance_controller --activate arm_cartesian_impedance_controller
+
+ros2 topic pub --once /tiago_1/arm_cartesian_impedance_controller/cartesian_goal duopal_interfaces/msg/CartesianGoal \
+  "{pose: {header: {frame_id: torso_lift_link}, pose: {position: {x: 0.85, y: -0.14, z: -0.18},
+    orientation: {x: 0.956, y: 0.267, z: 0.053, w: 0.109}}}, duration: {sec: 4}}"
+```
+
+After the joint goal above, this moves the gripper straight up by about 10 cm. The current pose is on
+`/tiago_1/arm_cartesian_impedance_controller/state` (`ee_pose`). To go back to the joint controller:
+
+```bash
+ros2 control switch_controllers -c /tiago_1/controller_manager \
+  --deactivate arm_cartesian_impedance_controller --activate arm_joint_impedance_controller
+```
 
 ## 8. Architecture
 
