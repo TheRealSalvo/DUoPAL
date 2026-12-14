@@ -4,7 +4,8 @@ string to_station
 ---
 bool success
 string message
-# Panel against the target stand as seen by the leader, at the end of the last leg.
+# Perceived error of the panel against the target stand, as seen by the leader at the end of the
+# last leg. The report also has the true one.
 float64 alignment_error_cm
 float64 alignment_error_deg
 string report

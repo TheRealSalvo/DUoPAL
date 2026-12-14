@@ -227,6 +227,9 @@ class ApproachServer(SimWaits, Mission, Node):
         shift, yaw = self.slot_error(station)
         result.slot_error_cm = round(100 * float(np.linalg.norm(shift)), 2)
         result.slot_error_deg = round(math.degrees(yaw), 2)
+        if self.perceived:
+            report['slot_error_perceived'] = {'position_cm': result.slot_error_cm,
+                                              'yaw_deg': result.slot_error_deg}
         if self.robot.base is not None:
             base = (self.robot.base[0, 3], self.robot.base[1, 3],
                     roll_pitch_yaw(self.robot.base)[2])

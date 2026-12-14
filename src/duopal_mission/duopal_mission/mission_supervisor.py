@@ -7,6 +7,7 @@ formation stack. State on /mission/state and /mission/marker, timeline in <out>/
 """
 import csv
 import json
+import math
 import os
 import threading
 import time
@@ -32,7 +33,11 @@ from visualization_msgs.msg import Marker
 from duopal_coordination.dual_carry_test import ROBOTS
 from duopal_coordination.waits import Deadline
 from duopal_interfaces.action import Approach, Grasp, Place, Transport
-from duopal_interfaces.msg import MissionState
+from duopal_interfaces.msg import MissionState, PanelMonitorState
+from duopal_mission.common import pose_error
+from duopal_mission.verdict import LIMITS, judge
+from duopal_traffic.geometry import clearance, yaw_of
+from duopal_traffic.worlds import world_config
 
 LEADER = ROBOTS[0]
 DETECTORS = ('panel_detector', 'station_marker_detector')
@@ -102,11 +107,21 @@ class Supervisor(Node):
         self.broken = ''
         self.reason = ''
         self.panel_state = dict.fromkeys(ROBOTS)
-        self.panel_seen = False
+        self.panel = None
+        self.config = world_config(param('world', 'duopal_room.sdf'))
+        self.limits = {name: param(name, value) for name, value in LIMITS.items()}
+        self.truth = {}
+        self.min_clearance = None
+        self.slot_errors = {ns: (None, None) for ns in ROBOTS}
+        self.placement_perceived = None
+        self.monitor = None
         self.steps = {}
         self.lock = threading.Lock()
         self.clients_cache = {}
         os.makedirs(self.out, exist_ok=True)
+        # The verdict of an earlier run must not be read as this one's.
+        if os.path.exists(os.path.join(self.out, 'summary.json')):
+            os.remove(os.path.join(self.out, 'summary.json'))
         self.timeline = open(os.path.join(self.out, 'timeline.csv'), 'w', newline='')
         self.writer = csv.writer(self.timeline)
         self.writer.writerow(['sim_t', 'wall_t', 'elapsed', 'state', 'event', 'message'])
@@ -120,7 +135,11 @@ class Supervisor(Node):
             self.create_subscription(String, f'/{ns}/panel/state',
                                      lambda m, ns=ns: self.panel_state.__setitem__(ns, m.data), 10)
         self.create_subscription(PoseArray, '/glass_panel/pose',
-                                 lambda m: setattr(self, 'panel_seen', True), 1)
+                                 lambda m: setattr(self, 'panel', m.poses[0]), 1)
+        for ns in ROBOTS:
+            self.create_subscription(PoseArray, f'/{ns}/ground_truth',
+                                     lambda m, ns=ns: self.truth.__setitem__(ns, m.poses[0]), 1)
+        self.create_timer(0.1, self.watch_clearance)
         self.stop_pubs = [self.create_publisher(Twist, f'/{ns}/coop/cmd_vel', 10)
                           for ns in ROBOTS]
         self.stop_pubs.append(self.create_publisher(Twist, '/formation/cmd_vel', 10))
@@ -298,7 +317,7 @@ class Supervisor(Node):
                     return False
             return True
         self.wait(localized, 900.0, 'localization')
-        self.wait(lambda: self.panel_seen and 'panel_release' not in self.get_node_names(), 600.0,
+        self.wait(lambda: self.panel is not None and 'panel_release' not in self.get_node_names(), 600.0,
                   'the panel on its stand')
         self.event('ready', 'localization active, panel released')
         self.detectors(set())
@@ -331,7 +350,11 @@ class Supervisor(Node):
                 self.save_report(step)
                 if step.succeeded():
                     finished.add(ns)
-                    self.event('result', f'{ns}: in the slot, error '
+                    report = json.loads(step.result.report)
+                    self.slot_errors[ns] = (report.get('slot_error_true'), {
+                        'position_cm': round(step.result.slot_error_cm, 2),
+                        'yaw_deg': round(step.result.slot_error_deg, 2)})
+                    self.event('result', f'{ns}: in the slot, perceived error '
                                f'{step.result.slot_error_cm:.2f} cm '
                                f'{step.result.slot_error_deg:.2f} deg')
                     continue
@@ -383,7 +406,8 @@ class Supervisor(Node):
                              'transport')
         if not step.succeeded():
             raise Failed(f'transport failed: {step.message()}')
-        self.event('result', f'over the stand, error {step.result.alignment_error_cm:.2f} cm '
+        self.event('result', f'over the stand, perceived error '
+                   f'{step.result.alignment_error_cm:.2f} cm '
                    f'{step.result.alignment_error_deg:.2f} deg')
         self.formation(False)
         self.detectors(set())
@@ -392,7 +416,10 @@ class Supervisor(Node):
         step = self.run_step(self.place, Place.Goal(station=self.to_station), 'place')
         if not step.succeeded():
             raise Failed(f'place failed: {step.message()}')
-        self.event('result', f'placed, error {step.result.placement_error_cm:.2f} cm '
+        self.placement_perceived = {
+            'position_cm': round(step.result.placement_error_cm, 2),
+            'yaw_deg': round(step.result.placement_error_deg, 2)}
+        self.event('result', f'placed, perceived error {step.result.placement_error_cm:.2f} cm '
                    f'{step.result.placement_error_deg:.2f} deg')
         self.traffic_mode('single')
 
@@ -452,7 +479,56 @@ class Supervisor(Node):
         self.traffic_mode('single')
         self.event('stop', 'traffic mode single')
 
+    # Verdict
+
+    def watch_clearance(self):
+        if self.started is None or len(self.truth) < len(ROBOTS):
+            return
+        gap = float(clearance(*((p.position.x, p.position.y, yaw_of(p.orientation))
+                                for p in (self.truth[ns] for ns in ROBOTS))))
+        self.min_clearance = gap if self.min_clearance is None else min(self.min_clearance, gap)
+
+    def placement_true(self):
+        if self.panel is None:
+            return None
+        p = self.panel
+        return pose_error((p.position.x, p.position.y, yaw_of(p.orientation)),
+                          self.config['stations'][self.to_station], symmetric=True)
+
+    def peaks(self):
+        """Peak |F_int| [N] and tilt [deg] since the panel was grasped, as the monitor saw them."""
+        self.create_subscription(PanelMonitorState, '/panel_monitor/state',
+                                 lambda m: setattr(self, 'monitor', m), 1)
+        deadline = Deadline(self.now, 10.0)
+        while self.monitor is None and not deadline.expired():
+            time.sleep(0.02)
+        m = self.monitor
+        if m is None or m.peak_f_int == 0.0:
+            return None, None
+        return round(m.peak_f_int, 3), round(math.degrees(m.peak_tilt), 3)
+
+    def verdict(self, wall):
+        f_int, tilt = self.peaks()
+        gap = None if self.min_clearance is None else round(self.min_clearance, 3)
+        out = judge(self.state, self.slot_errors,
+                    (self.placement_true(), self.placement_perceived), f_int, tilt, gap,
+                    self.limits)
+        total, real = self.elapsed(), time.time() - wall
+        out.update(final_state=self.state, reason=self.reason,
+                   simulated_s=round(total, 1), real_s=round(real, 1),
+                   rtf=round(total / max(real, 1e-3), 3))
+        # Written aside and renamed: a reader never sees a partial file.
+        path = os.path.join(self.out, 'summary.json')
+        with open(path + '.tmp', 'w') as f:
+            json.dump(out, f, indent=1)
+        os.replace(path + '.tmp', path)
+        failed = f' (failed: {", ".join(out["failed"])})' if out['failed'] else ''
+        skipped = (f' (not evaluated: {", ".join(out["not_evaluated"])})'
+                   if out['not_evaluated'] else '')
+        self.event('verdict', ('SUCCESS' if out['success'] else 'FAILURE') + failed + skipped)
+
     def run(self):
+        wall = time.time()
         try:
             self.init()
             if not self.auto_start:
@@ -475,6 +551,7 @@ class Supervisor(Node):
         except Exception as e:
             self.get_logger().error(traceback.format_exc())
             self.safe_stop(f'supervisor error: {type(e).__name__}: {e}')
+        self.verdict(wall)
 
 
 def main():

@@ -56,6 +56,7 @@ class TaskServer(DualCarry, Mission):
         self.phase_feedback = None
         self.target = None
         self.lowered = None
+        self.history = []
         self.init_mission()
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.joint_pubs = {}
@@ -132,7 +133,24 @@ class TaskServer(DualCarry, Mission):
             if self.target is not None:
                 here = self.formation_tf()
                 values['distance_remaining'] = math.dist(here[:2], self.target[:2])
+            self.history.append({
+                't': round(self.now(), 1), 'phase': self.phase,
+                'distance_remaining': round(values.get('distance_remaining', 0.0), 2),
+                'f_int_N': round(values['f_int'], 3), 'tilt_deg': round(values['tilt_deg'], 3),
+                **self.peaks()})
         self.feedback(action, **values)
+
+    def finish_report(self, report):
+        # The value that broke the panel can arrive after the step has ended.
+        if 'peak_f_int_N' in report:
+            report.update(self.peaks())
+
+    def peaks(self):
+        """Peaks of the fragility monitor since it was armed at the grasp."""
+        if self.monitor is None:
+            return {}
+        return {'peak_f_int_N': round(self.monitor.peak_f_int, 3),
+                'peak_tilt_deg': round(math.degrees(self.monitor.peak_tilt), 3)}
 
     # Grasp
 
@@ -152,7 +170,7 @@ class TaskServer(DualCarry, Mission):
 
     def check_grasp(self):
         """True position of each gripper against the edge it should hold."""
-        out = self.info['grasp_error'] = {}
+        out = self.info['grasp_error_true'] = {}
         for r in self.robots:
             if r.base is None or self.panel is None:
                 continue
@@ -231,7 +249,7 @@ class TaskServer(DualCarry, Mission):
         finally:
             result.holding = self.holding()
             report.update(self.info, phase_log=self.phase_log)
-        errors = self.info.get('grasp_error', {})
+        errors = self.info.get('grasp_error_true', {})
         result.grasp_error_cm = [float(errors.get(ns, {}).get('lateral_cm', math.nan))
                                  for ns in ROBOTS]
         estimates = self.info['payload'].get('estimates', {})
@@ -349,7 +367,7 @@ class TaskServer(DualCarry, Mission):
         if seen is None or self.now() - seen[1] > STATION_AGE:
             raise RuntimeError(f'station {station} marker not seen at the end of the leg')
         info['at_end'] = {'age_s': round(self.now() - seen[1], 2),
-                          'error': self.perception_error('station', station, leader)}
+                          'error_true': self.perception_error('station', station, leader)}
         info['tracking'] = self.detect('station', '', [leader], required=False)[leader.ns]['message']
 
     def count(self, ns, key):
@@ -370,6 +388,7 @@ class TaskServer(DualCarry, Mission):
         self.info = {'payload': {}, 'events': []}
         self.phase_log = []
         self.silence = {r.ns: {'cmd_vel_nav': 0, 'traffic_flags': 0} for r in self.robots}
+        self.history = []
         try:
             self.ready()
             self.require_panel_held()
@@ -382,7 +401,7 @@ class TaskServer(DualCarry, Mission):
             target = compose(self.formation_tf(), self.config['station_leg'])
             self.formation_leg('leg_out', lambda: error_to(self.formation_tf(), target), 60.0)
             self.navigate(self.target)
-            report['panel_after_navigation'] = self.panel_error(goal)
+            report['panel_after_navigation_error_true'] = self.panel_error(goal)
             alignment = report['alignment'] = {}
             if self.perceived:
                 self.final_alignment(goal, alignment)
@@ -395,12 +414,13 @@ class TaskServer(DualCarry, Mission):
             self.carrying = False
         finally:
             self.target = None
-            report.update(phase_log=self.phase_log, own_stacks_during_carry=self.silence)
-        report['arrival_error'] = self.panel_error(goal)
+            report.update(self.peaks(), phase_log=self.phase_log,
+                          own_stacks_during_carry=self.silence, feedback=self.history)
+        report['arrival_error_true'] = self.panel_error(goal)
         if self.perceived:
-            seen = self.station_alignment(goal)
+            seen = report['alignment_error_perceived'] = self.station_alignment(goal)
         else:
-            seen = report['arrival_error']
+            seen = report['arrival_error_true']
         result.alignment_error_cm = float(seen['position_cm'])
         result.alignment_error_deg = float(seen['yaw_deg'])
         self.phase_feedback = None
@@ -448,7 +468,7 @@ class TaskServer(DualCarry, Mission):
         self.wait_for(lambda: all(r.panel_state == 'detached' for r in self.robots), 10.0, 'detach')
         self.gripper(FINGER_OPEN, 1.5)
         self.sleep(2.5)
-        self.info['placement_error'] = self.panel_error(station)
+        self.info['placement_error_true'] = self.panel_error(station)
         released = None if self.panel is None else self.panel.copy()
         self.begin('retreat')
         quats = [r.quat for r in self.robots]
@@ -485,8 +505,9 @@ class TaskServer(DualCarry, Mission):
                 seen = self.station_alignment(station)
             self.release(station)
         finally:
-            report.update(self.info, phase_log=self.phase_log)
-        error = seen or self.info['placement_error']
+            report.update(self.info, **self.peaks(), phase_log=self.phase_log,
+                          placement_error_perceived=seen)
+        error = seen or self.info['placement_error_true']
         result.placement_error_cm = float(error['position_cm'])
         result.placement_error_deg = float(error['yaw_deg'])
         self.phase_feedback = None

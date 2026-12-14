@@ -130,10 +130,14 @@ class Mission:
                 self.stop_goal()
                 result.message = f'{type(e).__name__}: {e}'
                 handle.abort()
+            self.finish_report(report)
             result.report = json.dumps(report)
             self.log(f'result: success {result.success}, {result.message}')
             self.goal = None
         return result
+
+    def finish_report(self, report):
+        """Last values of a step's report, after its safe stop if there was one."""
 
     def stop_goal(self):
         # The waits of the stop itself must not raise again.
@@ -193,7 +197,7 @@ class Mission:
                 self.seen_panel[r.ns] = pose_matrix(res.pose.pose)
             else:
                 self.seen_station[r.ns] = (planar(res.pose.pose), self.now())
-            entry['error'] = self.perception_error(what, station, r)
+            entry['error_true'] = self.perception_error(what, station, r)
         self.log(f'{what} {station}: {json.dumps(out)}')
         return out
 

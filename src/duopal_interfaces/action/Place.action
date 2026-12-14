@@ -3,7 +3,8 @@ string station
 ---
 bool success
 string message
-# Panel against the stand from the leader's last marker detection and its wrist kinematics.
+# Perceived error of the panel against the stand: the leader's last marker detection and its wrist
+# kinematics (ground truth if the leader never saw the marker). The report also has the true one.
 float64 placement_error_cm
 float64 placement_error_deg
 string report

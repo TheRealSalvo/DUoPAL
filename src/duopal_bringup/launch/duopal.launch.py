@@ -11,6 +11,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from duopal_mission.verdict import LIMITS
 from duopal_traffic.worlds import world_config
 
 TF = [('tf', '/tf'), ('tf_static', '/tf_static')]
@@ -45,6 +46,7 @@ def _setup(context):
     formation = include('formation_nav.launch.py', {'autostart': 'false'})
 
     sim_time = {'use_sim_time': True}
+    number = lambda name: ParameterValue(LaunchConfiguration(name), value_type=float)
     truth = ParameterValue(LaunchConfiguration('use_ground_truth'), value_type=bool)
     servers = dict(sim_time, world=world, use_ground_truth=truth)
 
@@ -54,7 +56,7 @@ def _setup(context):
 
     nodes = [
         node('duopal_coordination', 'fragility_monitor', [
-            {'max_f_int': ParameterValue(LaunchConfiguration('max_f_int'), value_type=float)}]),
+            {name: number(name) for name in ('max_f_int', 'max_tilt_deg')}]),
         node('duopal_coordination', 'follower_admittance', namespace='tiago_2', remappings=TF),
         node('duopal_coordination', 'formation_pose', [{'use_ground_truth': truth}]),
         node('duopal_coordination', 'formation_cmd'),
@@ -62,7 +64,8 @@ def _setup(context):
         node('duopal_mission', 'mission_supervisor', [{
             'from_station': stations['from_station'], 'to_station': stations['to_station'],
             'out': os.path.expanduser(lc('out')),
-            'auto_start': ParameterValue(LaunchConfiguration('auto_start'), value_type=bool)}]),
+            'auto_start': ParameterValue(LaunchConfiguration('auto_start'), value_type=bool),
+            'world': world, **{name: number(name) for name in LIMITS}}]),
     ]
     for ns in ROBOTS:
         nodes.append(node('duopal_mission', 'approach_server', [servers], namespace=ns,
@@ -94,7 +97,10 @@ def generate_launch_description():
             ('auto_start', 'true'),
             # Timeline and reports of the mission.
             ('out', '~/duopal_ws/log_run/mission'),
-            # Tests: failed panel detections of tiago_1 and the fragility threshold [N].
-            ('fail_panel_detection', '0'), ('max_f_int', '15.0')]
+            # Test: failed panel detections of tiago_1.
+            ('fail_panel_detection', '0'),
+            # Limits of the mission verdict in summary.json; max_f_int [N] and max_tilt_deg are also
+            # the thresholds of the fragility monitor.
+            *((name, str(value)) for name, value in LIMITS.items())]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
                              + [OpaqueFunction(function=_setup)])

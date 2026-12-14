@@ -3,7 +3,7 @@ string station
 ---
 bool success
 string message
-# Slot error as seen by the robot's own marker detector.
+# Perceived slot error: from the robot's own marker detector. The report also has the true one.
 float64 slot_error_cm
 float64 slot_error_deg
 # Detection and evaluation details as JSON.
