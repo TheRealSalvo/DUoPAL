@@ -1,6 +1,9 @@
 """Common part of the detectors: head pointing, frame collection and the ~/detect service.
 
 The poses are published in <ns>/odom, so they stay valid while the base moves.
+The detectors are lifecycle nodes: the camera is subscribed only while active and only for the
+frames of a request or while tracking. With the parameter autostart (default) they activate
+themselves.
 """
 import math
 import threading
@@ -12,9 +15,10 @@ import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Point, PoseStamped
+from rclpy._rclpy_pybind11 import InvalidHandle
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
-from rclpy.node import Node
+from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
@@ -86,7 +90,7 @@ def mean_pose(poses):
     return (*np.median(p[:, :3], axis=0), yaw)
 
 
-class Detector(Node):
+class Detector(LifecycleNode):
     """Subclasses give the sensor subscription, the head target and the pose of one frame."""
 
     def __init__(self, name, topic):
@@ -104,16 +108,20 @@ class Detector(Node):
         self.view = None
         self.eye = np.zeros(3)
         self.latest = None
+        # Frame waiting for the transform of its stamp, and since when (wall time).
+        self.pending = None
         self.lock = threading.Lock()
         self.station = None
         self.window = deque(maxlen=self.frames_wanted)
-        self.subscription = None
+        self.subscriptions_on = []
+        self.active = False
+        self.autostart = self.declare_parameter('autostart', True).value
+        # Test parameter: that many detection requests fail.
+        self.failures = self.declare_parameter('fail_requests', 0).value
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pose_pub = self.create_publisher(PoseStamped, f'perception/{topic}', latched)
         self.marker_pub = self.create_publisher(MarkerArray, f'perception/{topic}_markers', latched)
         self.image_pub = self.create_publisher(Image, 'perception/image', latched)
-        self.create_subscription(CameraInfo, 'head_front_camera/camera_info', self.on_info, 1,
-                                 callback_group=self.group)
         self.head_pub = self.create_publisher(
             JointTrajectory, 'head_controller/joint_trajectory', 10)
         self.create_subscription(JointState, 'joint_states', self.on_joints, 1,
@@ -125,6 +133,15 @@ class Detector(Node):
         self.pointed = 0.0
         # Frames processed and with a detection since the last request.
         self.processed = self.detected = 0
+
+    def on_activate(self, state):
+        self.active = True
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_deactivate(self, state):
+        self.active = self.tracking = False
+        self.subscribe(False)
+        return TransitionCallbackReturn.SUCCESS
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -182,20 +199,34 @@ class Detector(Node):
         return angles
 
     def subscribe(self, on):
-        if on and self.subscription is None:
-            self.latest = None
-            self.subscription = self.create_subscription(*self.source, self.on_frame, 1,
-                                                         callback_group=self.group)
-        elif not on and self.subscription is not None:
-            self.destroy_subscription(self.subscription)
-            self.subscription = None
+        with self.lock:
+            if on and not self.subscriptions_on and self.active:
+                self.latest = self.pending = None
+                self.subscriptions_on = [
+                    self.create_subscription(*self.source, self.on_frame, 1,
+                                             callback_group=self.group),
+                    self.create_subscription(CameraInfo, 'head_front_camera/camera_info',
+                                             self.on_info, 1, callback_group=self.group)]
+            elif not on:
+                for subscription in self.subscriptions_on:
+                    self.destroy_subscription(subscription)
+                self.subscriptions_on = []
 
     def take(self):
         """Measurement of the newest frame, added to the window; False without a new frame."""
-        with self.lock:
-            msg, self.latest = self.latest, None
-        if msg is None:
+        if self.camera is None:
             return False
+        with self.lock:
+            if self.pending is None and self.latest is not None:
+                self.pending, self.latest = (self.latest, time.time()), None
+            if self.pending is None:
+                return False
+            msg, since = self.pending
+            # A frame can arrive before the transforms of its instant.
+            if (time.time() - since < 2.0 and not self.buffer.can_transform(
+                    f'{self.ns}/odom', msg.header.frame_id, Time.from_msg(msg.header.stamp))):
+                return False
+            self.pending = None
         try:
             found = self.measure(msg)
         except TransformException as e:
@@ -225,6 +256,9 @@ class Detector(Node):
 
     def on_detect(self, request, response):
         self.tracking = False
+        if not self.active:
+            response.message = 'detector not active'
+            return response
         if not request.station:
             self.station = None
             self.subscribe(False)
@@ -233,6 +267,11 @@ class Detector(Node):
             return response
         if request.station not in self.config['stations']:
             response.message = f'unknown station {request.station}'
+            return response
+        if self.failures > 0:
+            self.failures -= 1
+            response.message = 'detection failure injected by fail_requests'
+            self.get_logger().warning(response.message)
             return response
         start, wall = self.now(), time.time()
         self.station = request.station
@@ -288,10 +327,19 @@ class Detector(Node):
 def run(node_class):
     rclpy.init()
     node = node_class()
+    if node.autostart:
+        node.trigger_configure()
+        node.trigger_activate()
     executor = MultiThreadedExecutor(num_threads=4)
     executor.add_node(node)
     try:
-        executor.spin()
+        while rclpy.ok():
+            try:
+                executor.spin_once()
+            except InvalidHandle:
+                # A frame arrived while its subscription was being destroyed; the callback group
+                # is reentrant, so the dropped callback holds nothing.
+                pass
     except KeyboardInterrupt:
         pass
     node.destroy_node()

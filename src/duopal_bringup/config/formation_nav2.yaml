@@ -100,16 +100,17 @@ controller_server:
       vx_max: 0.1
       vx_min: -0.1
       vy_max: 0.1
-      wz_max: 0.1
+      wz_max: 0.05
       vx_std: 0.05
       vy_std: 0.05
-      wz_std: 0.04
+      wz_std: 0.02
       temperature: 0.3
       gamma: 0.015
       prune_distance: 1.5
       transform_tolerance: 0.5
       visualize: false
-      # No critic turns the pair towards its direction of travel: it keeps the goal heading.
+      # No critic turns the pair towards its direction of travel: it keeps the goal heading and
+      # turns, slowly, only to get past obstacles.
       critics: [ConstraintCritic, ObstaclesCritic, GoalCritic, GoalAngleCritic,
                 PathAlignCritic, PathFollowCritic]
       ConstraintCritic:
@@ -118,7 +119,7 @@ controller_server:
         cost_weight: 5.0
         threshold_to_consider: 0.6
       GoalAngleCritic:
-        cost_weight: 4.0
+        cost_weight: 8.0
         threshold_to_consider: 100.0
       ObstaclesCritic:
         consider_footprint: true
@@ -268,8 +269,8 @@ behavior_server:
     cycle_frequency: 10.0
     transform_tolerance: 0.5
     simulate_ahead_time: 2.0
-    max_rotational_vel: 0.1
-    min_rotational_vel: 0.05
+    max_rotational_vel: 0.05
+    min_rotational_vel: 0.02
     rotational_acc_lim: 0.1
     behavior_plugins: [spin, backup, wait]
     spin:
@@ -284,8 +285,8 @@ velocity_smoother:
     use_sim_time: true
     smoothing_frequency: 20.0
     feedback: OPEN_LOOP
-    max_velocity: [0.1, 0.1, 0.1]
-    min_velocity: [-0.1, -0.1, -0.1]
+    max_velocity: [0.1, 0.1, 0.05]
+    min_velocity: [-0.1, -0.1, -0.05]
     max_accel: [0.1, 0.1, 0.1]
     max_decel: [-0.1, -0.1, -0.1]
     velocity_timeout: 1.0

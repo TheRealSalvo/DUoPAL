@@ -109,6 +109,8 @@ class StationCarry(DualCarry):
         self.formation_stack = None
         self.goal_handle = None
         self.fix_cli = self.create_client(Trigger, '/formation_pose/fix')
+        self.create_subscription(PoseStamped, '/formation/offset',
+                                 lambda m: setattr(self, 'offset', planar(m.pose)), 1)
         self.active_cli = self.create_client(Trigger,
                                              '/formation/lifecycle_manager_formation/is_active')
         self.plan_cli = ActionClient(self, ComputePathToPose, '/formation/compute_path_to_pose')
@@ -222,14 +224,6 @@ class StationCarry(DualCarry):
                          'outside_end_cm': round(100 * float(abs(local[0, 3]) - 0.5), 2),
                          'nominal_outside_end_cm': round(100 * (FINGER_LENGTH - GRASP_DEPTH), 2)}
         self.log(f'grasp: {out}')
-
-    def leader_offset(self):
-        """Panel centre in the leader's base frame (x, y, yaw), from its detection."""
-        m = self.perceived_panel(self.robots[0])
-        yaw = roll_pitch_yaw(m)[2]
-        if abs(yaw) > math.pi / 2:
-            yaw = wrap(yaw + math.pi)
-        return (float(m[0, 3]), float(m[1, 3]), yaw)
 
     def move_bases(self, commands, timeout):
         """Publishes each robot's (vx, vy, wz) until its command function returns None."""
@@ -355,9 +349,12 @@ class StationCarry(DualCarry):
         info['error_final'] = self.slot_errors()
         info['panel_shift_mm'] = round(1000 * moved[0], 3)
         self.destroy_timer(watcher)
-        if self.perceived:
-            self.offset = self.leader_offset()
         self.log(f'staging: {json.dumps(info)}')
+
+    def grasp(self):
+        super().grasp()
+        if not self.trigger(self.fix_cli, 'formation offset').success:
+            raise RuntimeError('no formation offset')
 
     def set_mode(self, mode):
         for ns, client in self.traffic.items():
@@ -372,12 +369,8 @@ class StationCarry(DualCarry):
         os.makedirs(self.args.out, exist_ok=True)
         with open(os.path.join(self.args.out, 'formation.log'), 'w') as log:
             self.formation_stack = subprocess.Popen(
-                ['ros2', 'launch', 'duopal_bringup', 'formation_nav.launch.py',
-                 f'use_ground_truth:={str(not self.perceived).lower()}'],
+                ['ros2', 'launch', 'duopal_bringup', 'formation_nav.launch.py'],
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        # The costmaps need the formation frame before they can activate.
-        self.wait_for(lambda: self.trigger(self.fix_cli, 'formation offset').success, 60.0,
-                      'formation offset')
         self.wait_for(self.formation_active, 300.0, 'formation stack')
         # Costmaps fill with the first scans.
         self.sleep(3.0)

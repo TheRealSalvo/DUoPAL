@@ -35,6 +35,7 @@ def _setup(context, *args, **kwargs):
     for i, (ns, (x, y, yaw)) in enumerate(zip(names, poses)):
         robot = inc('robot.launch.py', {'ns': ns, 'x': x, 'y': y, 'yaw': yaw,
                                         'camera': lc('camera'), 'arm_cmd': lc('arm_cmd'),
+                                        'camera_on_demand': lc('camera_on_demand'),
                                         'detachable': lc('detachable'),
                                         'base_type': lc('base_type'),
                                         # With Nav2, AMCL provides map -> odom.
@@ -54,7 +55,8 @@ def _setup(context, *args, **kwargs):
         ready += [inc('nav.launch.py', {'ns': ns, 'x': x, 'y': y, 'yaw': yaw,
                                         'world': lc('world'), 'traffic': lc('traffic'),
                                         'enable_r2': lc('enable_r2'),
-                                        'enable_r5': lc('enable_r5')})
+                                        'enable_r5': lc('enable_r5'),
+                                        'navigation_autostart': lc('navigation_autostart')})
                   for ns, (x, y, yaw) in zip(names, poses)]
     if (lc('panel') or lc('detachable')).lower() == 'true':
         ready.append(inc('panel.launch.py',
@@ -67,11 +69,12 @@ def _setup(context, *args, **kwargs):
 
 def generate_launch_description():
     args = [('robots', '1'), ('gui', 'false'), ('camera', 'true'), ('render_engine', 'ogre2'),
+            ('camera_on_demand', 'true'),
             ('arm_cmd', 'position'),
             ('base_type', 'omni_base'),
             ('world_tf', 'true'),
             ('world', 'duopal_empty.sdf'), ('detachable', 'false'), ('panel', ''),
-            ('nav', 'false'),
+            ('nav', 'false'), ('navigation_autostart', 'true'),
             # Traffic rules of the navigation.
             ('traffic', 'true'), ('enable_r2', 'false'), ('enable_r5', 'false'),
             # Empty poses: the world's configuration file if it has one, the test layout otherwise.

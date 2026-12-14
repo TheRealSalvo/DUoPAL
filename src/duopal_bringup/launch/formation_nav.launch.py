@@ -1,4 +1,7 @@
-"""Nav2 of the virtual formation robot under /formation, with its pose and command nodes."""
+"""Nav2 of the virtual formation robot under /formation.
+
+Its pose and command nodes (formation_pose, formation_cmd) are started by the including launch.
+"""
 import os
 
 import yaml
@@ -34,11 +37,7 @@ def generate_launch_description():
     nodes.append(Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager',
         name='lifecycle_manager_formation', namespace='formation', output='screen',
-        parameters=[{'use_sim_time': True, 'autostart': True, 'bond_timeout': 10.0,
+        parameters=[{'use_sim_time': True, 'bond_timeout': 10.0,
+                     'autostart': ParameterValue(LaunchConfiguration('autostart'), value_type=bool),
                      'node_names': [name for _, name, _ in SERVERS]}]))
-    truth = ParameterValue(LaunchConfiguration('use_ground_truth'), value_type=bool)
-    nodes += [Node(package='duopal_coordination', executable='formation_pose', output='screen',
-                   parameters=[{'use_ground_truth': truth}]),
-              Node(package='duopal_coordination', executable='formation_cmd', output='screen')]
-    return LaunchDescription([DeclareLaunchArgument('use_ground_truth', default_value='false')]
-                             + nodes)
+    return LaunchDescription([DeclareLaunchArgument('autostart', default_value='true')] + nodes)

@@ -1,8 +1,9 @@
-"""Pose of the virtual formation robot: the leader's localization plus a rigid offset.
+"""Pose of the virtual formation robot: the leader's localization plus the panel centre in its base.
 
-~/fix stores the offset leader base -> panel centre, from the leader's panel detection (or from
-ground truth with use_ground_truth). Afterwards TF map -> formation/base_link and /formation/odom
-follow the leader.
+~/fix is called when the panel has just been attached: it stores the panel centre in the leader's
+wrist frame, from the leader's panel detection (or from ground truth with use_ground_truth).
+Afterwards the offset follows the wrist through the leader's forward kinematics; it is published on
+/formation/offset, and TF map -> formation/base_link and /formation/odom follow the leader.
 """
 import math
 
@@ -16,7 +17,7 @@ from rclpy.time import Time
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
 
-from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, tf_matrix, wrap
+from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, tf_matrix
 
 FRAME = 'formation/base_link'
 
@@ -26,12 +27,14 @@ class FormationPose(Node):
         super().__init__('formation_pose', parameter_overrides=[
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.leader = self.declare_parameter('leader', 'tiago_1').value
+        self.grasp = None
         self.offset = None
         self.base = self.panel = None
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.broadcaster = TransformBroadcaster(self)
         self.odom_pub = self.create_publisher(Odometry, '/formation/odom', 10)
+        self.offset_pub = self.create_publisher(PoseStamped, '/formation/offset', 10)
         # base and panel are in one frame: the leader's odom, or the world.
         if self.declare_parameter('use_ground_truth', False).value:
             self.create_subscription(PoseArray, f'/{self.leader}/ground_truth',
@@ -55,20 +58,43 @@ class FormationPose(Node):
         if self.base is None or self.panel is None:
             response.message = 'no leader or panel pose yet'
             return response
+        try:
+            wrist = self.wrist()
+        except TransformException as e:
+            response.message = str(e)
+            return response
         relative = pose_matrix_inverse(self.base) @ self.panel
-        yaw = roll_pitch_yaw(relative)[2]
-        if abs(yaw) > math.pi / 2:
-            yaw = wrap(yaw + math.pi)
-        self.offset = (float(relative[0, 3]), float(relative[1, 3]), yaw)
+        # The panel is symmetric: the heading closest to the leader's.
+        if abs(roll_pitch_yaw(relative)[2]) > math.pi / 2:
+            relative[:3, :2] = -relative[:3, :2]
+        self.grasp = pose_matrix_inverse(wrist) @ relative
+        self.update_offset()
         response.success = True
         response.message = 'panel centre in %s: x %.3f m, y %.3f m, yaw %.2f deg' % (
-            self.leader, self.offset[0], self.offset[1], math.degrees(yaw))
+            self.leader, self.offset[0], self.offset[1], math.degrees(self.offset[2]))
         return response
 
+    def wrist(self):
+        return tf_matrix(self.buffer.lookup_transform(
+            f'{self.leader}/base_footprint', f'{self.leader}/wrist_ft_link', Time()))
+
+    def update_offset(self):
+        """Panel centre in the leader's base (x, y, yaw) for the present arm configuration."""
+        panel = self.wrist() @ self.grasp
+        self.offset = (float(panel[0, 3]), float(panel[1, 3]), roll_pitch_yaw(panel)[2])
+        msg = PoseStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = f'{self.leader}/base_footprint'
+        msg.pose.position.x, msg.pose.position.y = self.offset[0], self.offset[1]
+        msg.pose.orientation.z = math.sin(self.offset[2] / 2)
+        msg.pose.orientation.w = math.cos(self.offset[2] / 2)
+        self.offset_pub.publish(msg)
+
     def tick(self):
-        if self.offset is None:
+        if self.grasp is None:
             return
         try:
+            self.update_offset()
             tf = self.buffer.lookup_transform('map', f'{self.leader}/base_footprint', Time())
         except TransformException:
             return

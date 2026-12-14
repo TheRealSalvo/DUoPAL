@@ -18,7 +18,7 @@ class FormationCmd(Node):
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.leader = self.declare_parameter('leader', 'tiago_1').value
         self.max_linear = self.declare_parameter('max_linear', 0.1).value
-        self.max_angular = self.declare_parameter('max_angular', 0.1).value
+        self.max_angular = self.declare_parameter('max_angular', 0.05).value
         # Limit on the speed of either base, which turning adds to.
         self.max_base = self.declare_parameter('max_base_speed', 0.13).value
         self.buffer = Buffer()

@@ -41,7 +41,7 @@ def panel_entries(ns):
             entry('state', 'std_msgs/msg/String', 'ignition.msgs.StringMsg', 'GZ_TO_ROS')]
 
 
-def bridge_entries(ns, base_type, camera):
+def bridge_entries(ns, base_type, camera, on_demand=False):
     entries = [(t, f'/{ns}/{t}', 'LaserScan') for t in LASER[base_type]]
     if base_type == 'pmb2':
         entries += [(f'sonar_base_0{i}', f'/{ns}/sonar_base_0{i}', 'LaserScan') for i in (1, 2, 3)]
@@ -52,9 +52,15 @@ def bridge_entries(ns, base_type, camera):
     ground_truth = {'ros_topic_name': 'ground_truth', 'gz_topic_name': f'/model/{ns}/pose',
                     'ros_type_name': 'geometry_msgs/msg/PoseArray',
                     'gz_type_name': 'ignition.msgs.Pose_V', 'direction': 'GZ_TO_ROS'}
-    return [ground_truth] + [{'ros_topic_name': r, 'gz_topic_name': g, 'ros_type_name': ROS_TYPES[t],
-                              'gz_type_name': f'ignition.msgs.{t}', 'direction': 'GZ_TO_ROS'}
-                             for r, g, t in entries]
+    topics = [{'ros_topic_name': r, 'gz_topic_name': g, 'ros_type_name': ROS_TYPES[t],
+               'gz_type_name': f'ignition.msgs.{t}', 'direction': 'GZ_TO_ROS'}
+              for r, g, t in entries]
+    if on_demand:
+        # Gazebo renders a camera only while one of its topics is subscribed.
+        cameras = {r for r, _, _ in CAMERA}
+        for topic in topics:
+            topic['lazy'] = topic['ros_topic_name'] in cameras
+    return [ground_truth] + topics
 
 
 THROTTLED = ['joint_state_broadcaster', 'ft_sensor_controller', 'mobile_base_controller']
@@ -105,7 +111,8 @@ def _setup(context, *args, **kwargs):
     names = controllers(arm_cmd)
     bridge_file = f'/tmp/{ns}_bridge.yaml'
     with open(bridge_file, 'w') as f:
-        yaml.safe_dump(bridge_entries(ns, base_type, camera)
+        yaml.safe_dump(bridge_entries(ns, base_type, camera,
+                                      lc('camera_on_demand').lower() == 'true')
                        + (panel_entries(ns) if detachable else []), f)
     files = controller_files(ns, names, base_type, int(lc('state_rate')))
 
@@ -147,6 +154,7 @@ def _setup(context, *args, **kwargs):
 def generate_launch_description():
     args = [('ns', 'tiago_1'), ('x', '0.0'), ('y', '0.0'), ('yaw', '0.0'),
             ('base_type', 'omni_base'), ('arm_cmd', 'position'), ('camera', 'true'),
+            ('camera_on_demand', 'true'),
             ('detachable', 'false'), ('child_model', 'glass_panel'),
             ('child_link', 'panel_link'), ('world_tf', 'true'),
             # Publish rate of joint states, F/T and odometry; 0 keeps the controller manager rate.
