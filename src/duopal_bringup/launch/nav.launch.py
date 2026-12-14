@@ -9,10 +9,12 @@ from launch_ros.actions import Node
 
 from duopal_traffic.worlds import world_name
 
-# package, executable, remappings
-SERVERS = [
+# package, executable, remappings; localization is always active, navigation can be paused.
+LOCALIZATION = [
     ('nav2_map_server', 'map_server', []),
     ('nav2_amcl', 'amcl', []),
+]
+NAVIGATION = [
     ('nav2_planner', 'planner_server', []),
     # MPPI publishes its markers on an absolute topic.
     ('nav2_controller', 'controller_server',
@@ -57,12 +59,15 @@ def _setup(context):
 
     nodes = [Node(package=package, executable=name, name=name, namespace=ns, output='screen',
                   parameters=[path], remappings=remappings)
-             for package, name, remappings in SERVERS]
-    nodes.append(Node(
+             for package, name, remappings in LOCALIZATION + NAVIGATION]
+    nodes += [Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager',
-        name='lifecycle_manager_navigation', namespace=ns, output='screen',
-        parameters=[{'use_sim_time': True, 'autostart': True, 'bond_timeout': 10.0,
-                     'node_names': [name for _, name, _ in SERVERS]}]))
+        name=f'lifecycle_manager_{group}', namespace=ns, output='screen',
+        parameters=[{'use_sim_time': True, 'autostart': autostart, 'bond_timeout': 10.0,
+                     'node_names': [name for _, name, _ in servers]}])
+        for group, servers, autostart in (
+            ('localization', LOCALIZATION, True),
+            ('navigation', NAVIGATION, lc('navigation_autostart').lower() == 'true'))]
     rules = os.path.join(share, 'config', 'traffic.yaml')
     nodes.append(Node(package='duopal_coordination', executable='cmd_gate', namespace=ns,
                       output='screen', parameters=[rules] if traffic else []))
@@ -85,6 +90,8 @@ def generate_launch_description():
             # Traffic rules, and the mode they start in: single or carrying.
             ('traffic', 'true'), ('mode', 'single'),
             ('enable_r2', 'false'), ('enable_r5', 'false'),
+            # False: the navigation group waits for its lifecycle manager to be started.
+            ('navigation_autostart', 'true'),
             # Publishes the MPPI trajectories.
             ('visualize', 'false')]
     return LaunchDescription([DeclareLaunchArgument(n, default_value=d) for n, d in args]
