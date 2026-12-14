@@ -1,5 +1,0 @@
-# A-priori knowledge of both robots: narrow corridors and station approach slots (map frame).
-corridors: []
-slots:
-  - {owner: tiago_1, station: a, polygon: [[-1.71, -0.05], [-0.79, -0.05], [-0.79, 0.65], [-1.71, 0.65]]}
-  - {owner: tiago_2, station: a, polygon: [[0.79, -0.65], [1.71, -0.65], [1.71, 0.05], [0.79, 0.05]]}

@@ -3,10 +3,10 @@
 PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
           'robot_state_publisher'
           'static_transform_publisher' 'panel_marker' 'ft_processor' 'payload_estimator' 'arm_marker'
-          'single_grasp_test' 'approach_server' 'task_server' 'mission_supervisor' 'rviz2' 'dual_carry_test' 'formation_pose' 'formation_cmd' 'fragility_monitor' 'cmd_gate'
+          'approach_server' 'task_server' 'mission_supervisor' 'rviz2' 'formation_pose' 'formation_cmd' 'fragility_monitor' 'cmd_gate'
           'follower_admittance' 'panel_detector' 'station_marker_detector'
-          'wait_controllers' 'panel_release' 'robot_tracker' 'traffic_rules' 'traffic_scenario'
-          'slam_toolbox' 'drive_route' 'nav2_' 'ign gazebo' 'ruby')
+          'wait_controllers' 'panel_release' 'robot_tracker' 'traffic_rules'
+          'nav2_' 'ign gazebo' 'ruby')
 
 list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }
 

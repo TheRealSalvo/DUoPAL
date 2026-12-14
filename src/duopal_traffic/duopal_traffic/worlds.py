@@ -18,7 +18,7 @@ def _load(filename):
 
 
 def world_config(world):
-    """Geometry, spawn poses and mapping route; None for worlds without a configuration."""
+    """Geometry and spawn poses; None for worlds without a configuration."""
     return _load(f'{world_name(world).replace("duopal_", "", 1)}.yaml')
 
 

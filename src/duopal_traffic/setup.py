@@ -20,7 +20,6 @@ setup(
         'console_scripts': [
             'robot_tracker = duopal_traffic.robot_tracker:main',
             'traffic_rules = duopal_traffic.traffic_rules:main',
-            'traffic_scenario = duopal_traffic.traffic_scenario:main',
         ],
     },
 )

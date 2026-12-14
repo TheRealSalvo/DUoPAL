@@ -19,7 +19,6 @@ setup(
     entry_points={
         'console_scripts': [
             'ft_processor = duopal_coordination.ft_processor:main',
-            'single_grasp_test = duopal_coordination.single_grasp_test:main',
             'wait_controllers = duopal_coordination.wait_controllers:main',
             'panel_release = duopal_coordination.panel_release:main',
             'payload_estimator = duopal_coordination.payload_estimator:main',
@@ -27,7 +26,6 @@ setup(
             'fragility_monitor = duopal_coordination.fragility_monitor:main',
             'cmd_gate = duopal_coordination.cmd_gate:main',
             'follower_admittance = duopal_coordination.follower_admittance:main',
-            'dual_carry_test = duopal_coordination.dual_carry_test:main',
             'formation_pose = duopal_coordination.formation_pose:main',
             'formation_cmd = duopal_coordination.formation_cmd:main',
         ],

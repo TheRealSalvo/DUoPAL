@@ -26,7 +26,6 @@
   <exec_depend>duopal_teleop</exec_depend>
   <exec_depend>duopal_traffic</exec_depend>
   <exec_depend>duopal_nav_plugins</exec_depend>
-  <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>navigation2</exec_depend>
 
 

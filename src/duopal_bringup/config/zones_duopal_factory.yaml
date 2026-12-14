@@ -1,4 +1,4 @@
-# Narrow corridors and station slots (map frame), written by make_station_world.py.
+# Narrow corridors and station slots (map frame).
 corridors: []
 slots:
   - {owner: tiago_1, station: a, polygon: [[-10.21, -1.55], [-9.29, -1.55], [-9.29, -0.85], [-10.21, -0.85]]}

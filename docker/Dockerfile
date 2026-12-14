@@ -1,5 +1,5 @@
 # DUoPAL image, based on the Robotics Lab course Dockerfile.
-# PAL/TIAGo description packages are vendored in the repo (src/third_party);
+# PAL/TIAGo description packages are vendored in the repo (src/);
 # the project workspace (~/duopal_ws) is bind-mounted.
 
 FROM osrf/ros:humble-desktop
@@ -47,13 +47,13 @@ RUN apt-get update && apt-get install -y \
     ros-humble-mecanum-drive-controller \
     ros-humble-navigation2 \
     ros-humble-nav2-bringup \
-    ros-humble-slam-toolbox \
     ros-humble-kdl-parser \
     ros-humble-rmw-cyclonedds-cpp \
     ros-humble-teleop-twist-keyboard \
     ros-humble-rqt-robot-steering \
     python3-colcon-common-extensions \
     python3-numpy \
+    ros-humble-urdf-test \
     git \
  && rm -rf /var/lib/apt/lists/*
 

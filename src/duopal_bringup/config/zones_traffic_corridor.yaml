@@ -1,6 +1,0 @@
-# A-priori knowledge of both robots: narrow corridors and station approach slots (map frame).
-corridors:
-  - name: corridor
-    polygon: [[-2.0, -0.475], [2.0, -0.475], [2.0, 0.475], [-2.0, 0.475]]
-    entrances: [[[-2.0, -0.475], [-2.0, 0.475]], [[2.0, -0.475], [2.0, 0.475]]]
-slots: []
