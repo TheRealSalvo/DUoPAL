@@ -34,6 +34,20 @@ def _setup(context):
     if not gui:
         cmd.insert(3, '-s')
     actions.append(ExecuteProcess(cmd=cmd, output='screen'))
+
+    # The physics step publishes 1000 clocks per simulated second; with clock_rate the ROS
+    # nodes receive fewer. The controllers in the simulator do not use /clock.
+    rate = float(LaunchConfiguration('clock_rate').perform(context))
+    remappings = [('/model/glass_panel/pose', '/glass_panel/pose')]
+    if rate > 0:
+        remappings.append(('/clock', '/clock_raw'))
+        actions.append(Node(package='duopal_gazebo', executable='clock_relay',
+                            parameters=[{'rate': rate}], output='screen'))
+    actions.append(Node(
+        package='ros_gz_bridge', executable='parameter_bridge',
+        arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock',
+                   '/model/glass_panel/pose@geometry_msgs/msg/PoseArray[ignition.msgs.Pose_V'],
+        remappings=remappings, output='screen'))
     return actions
 
 
@@ -42,10 +56,7 @@ def generate_launch_description():
         DeclareLaunchArgument('world', default_value='duopal_empty.sdf'),
         DeclareLaunchArgument('gui', default_value='false'),
         DeclareLaunchArgument('render_engine', default_value='ogre2'),
+        # 0: /clock as the simulator publishes it.
+        DeclareLaunchArgument('clock_rate', default_value='0'),
         OpaqueFunction(function=_setup),
-        Node(package='ros_gz_bridge', executable='parameter_bridge',
-             arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock',
-                        '/model/glass_panel/pose@geometry_msgs/msg/PoseArray[ignition.msgs.Pose_V'],
-             remappings=[('/model/glass_panel/pose', '/glass_panel/pose')],
-             output='screen'),
     ])

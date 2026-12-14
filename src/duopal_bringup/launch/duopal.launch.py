@@ -90,6 +90,9 @@ def generate_launch_description():
             ('gui', 'true'), ('rviz', 'true'),
             # Cameras render only while a detector asks for frames.
             ('camera_on_demand', 'true'),
+            # Rate of /clock in simulated time [Hz]; 0: every physics step. 250 made the follower
+            # unstable: its 10 ms timer does not fit a 4 ms clock.
+            ('clock_rate', '100'),
             # Debug and evaluation only: true poses instead of perception.
             ('use_ground_truth', 'false'),
             ('enable_r2', 'false'), ('enable_r5', 'false'),
