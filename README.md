@@ -122,6 +122,9 @@ Errors and distances are from the simulator ground truth; "perceived" is what th
 | Peak panel tilt | 0.109 deg |  | < 5 deg | pass |
 | Minimum robot-robot distance (footprints) | 1.608 m |  | >= 0.6 m | pass |
 
+Runs are not identical. Over three headless runs on this laptop, all successful, the peak internal force was between
+3.4 and 10.1 N and the placement error between 0.9 and 1.2 cm.
+
 ![Time per mission state](media/timeline.png)
 
 ![Internal force and tilt](media/fragility.png)
