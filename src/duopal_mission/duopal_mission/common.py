@@ -15,8 +15,9 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from tf2_ros import TransformException
 
-from duopal_coordination.dual_carry_test import Broken
-from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, transform, wrap
+from duopal_coordination.carry import Broken
+from duopal_coordination.geometry import (clip, planar, pose_error, pose_matrix, roll_pitch_yaw,
+                                          transform, wrap, yaw_of)
 from duopal_coordination.stations import compose, slot_pose
 from duopal_coordination.waits import Deadline
 from duopal_interfaces.srv import Detect
@@ -28,34 +29,6 @@ CORRECTION_GOAL = (0.01, math.radians(0.5))
 
 class Cancelled(Exception):
     pass
-
-
-def clip(value, limit):
-    return max(-limit, min(limit, value))
-
-
-def yaw_of(q):
-    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
-def planar(pose):
-    return (pose.position.x, pose.position.y, yaw_of(pose.orientation))
-
-
-def error_to(pose, target):
-    """(dx, dy, dyaw) of target in the frame of pose; both (x, y, yaw)."""
-    c, s = math.cos(pose[2]), math.sin(pose[2])
-    dx, dy = target[0] - pose[0], target[1] - pose[1]
-    return c * dx + s * dy, -s * dx + c * dy, wrap(target[2] - pose[2])
-
-
-def pose_error(found, true, symmetric=False):
-    """Position and heading error of two (x, y, yaw); symmetric: heading modulo 180 deg."""
-    yaw = wrap(found[2] - true[2])
-    if symmetric and abs(yaw) > math.pi / 2:
-        yaw = wrap(yaw + math.pi)
-    return {'position_cm': round(100 * math.hypot(found[0] - true[0], found[1] - true[1]), 2),
-            'yaw_deg': round(math.degrees(yaw), 2)}
 
 
 def goal_pose(x, y, yaw):

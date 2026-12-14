@@ -21,17 +21,17 @@ from std_msgs.msg import Empty
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
 
-from duopal_coordination.dual_carry_test import Q_CARRY, ROBOTS, DualCarry
-from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, wrap
-from duopal_coordination.single_grasp_test import (CART_CTRL, FINGER_LENGTH, FINGER_OPEN,
-                                                   GRASP_DEPTH, JOINT_CTRL, PREGRASP_OFFSET,
-                                                   duration)
+from duopal_coordination.carry import (CART_CTRL, FINGER_LENGTH, FINGER_OPEN, GRASP_DEPTH,
+                                       JOINT_CTRL, PREGRASP_OFFSET, Q_CARRY, ROBOTS, DualCarry,
+                                       duration)
+from duopal_coordination.geometry import (clip, error_to, planar, pose_error, pose_matrix,
+                                          roll_pitch_yaw, wrap)
 from duopal_coordination.stations import compose
 from duopal_coordination.waits import Deadline
 from duopal_description.urdf_tools import ARM_TUCK
 from duopal_interfaces.action import Grasp, Place, Transport
 from duopal_interfaces.msg import TrafficFlags
-from duopal_mission.common import (Mission, clip, error_to, goal_pose, planar, pose_error, spin)
+from duopal_mission.common import Mission, goal_pose, spin
 from duopal_traffic.worlds import world_config
 
 ARM_MOVE_S = 6.0
@@ -91,12 +91,6 @@ class TaskServer(DualCarry, Mission):
     def check_break(self):
         self.check_cancel()
         super().check_break()
-
-    def record(self):
-        """Metrics are recorded outside the servers."""
-
-    def set_reference(self):
-        """Ground-truth formation reference, used by the carry test only."""
 
     def safe_stop(self):
         self.carrying = False
@@ -518,7 +512,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--carry-gains', default=None)
     args, ros_args = parser.parse_known_args()
-    args.record_period = 1.0
     if args.carry_gains is None:
         args.carry_gains = (get_package_share_directory('duopal_bringup')
                             + '/config/carry_gains.yaml')

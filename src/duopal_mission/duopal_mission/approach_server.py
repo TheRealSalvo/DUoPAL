@@ -15,16 +15,16 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectoryPoint
 from action_msgs.msg import GoalStatus
 
-from duopal_coordination.dual_carry_test import Q_CARRY
-from duopal_coordination.geometry import pose_matrix, roll_pitch_yaw, tf_matrix, wrap
-from duopal_coordination.single_grasp_test import CART_CTRL, JOINT_CTRL, duration
+from duopal_coordination.carry import CART_CTRL, JOINT_CTRL, Q_CARRY, duration
+from duopal_coordination.geometry import (clip, error_to, planar, pose_error, pose_matrix,
+                                          roll_pitch_yaw, tf_matrix, wrap)
 from duopal_coordination.stations import PRE_SLOT, compose, panel_in_slot, slot_pose
 from duopal_coordination.waits import SimWaits
 from duopal_description.urdf_tools import ARM_TUCK
 from duopal_interfaces.action import Approach
 from duopal_interfaces.msg import ArmControllerState
 from duopal_mission.common import (CORRECTION_GOAL, CORRECTION_SPEED, CORRECTION_TURN, Mission,
-                                   clip, error_to, goal_pose, planar, pose_error, spin)
+                                   goal_pose, spin)
 from duopal_traffic.worlds import world_config
 
 ARM_MOVE_S = 6.0

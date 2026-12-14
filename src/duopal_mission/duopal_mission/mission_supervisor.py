@@ -30,13 +30,13 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker
 
-from duopal_coordination.dual_carry_test import ROBOTS
+from duopal_coordination.carry import ROBOTS
+from duopal_coordination.geometry import pose_error, yaw_of
 from duopal_coordination.waits import Deadline
 from duopal_interfaces.action import Approach, Grasp, Place, Transport
 from duopal_interfaces.msg import MissionState, PanelMonitorState
-from duopal_mission.common import pose_error
 from duopal_mission.verdict import LIMITS, judge
-from duopal_traffic.geometry import clearance, yaw_of
+from duopal_traffic.geometry import clearance
 from duopal_traffic.worlds import world_config
 
 LEADER = ROBOTS[0]

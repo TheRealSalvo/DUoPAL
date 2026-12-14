@@ -8,7 +8,6 @@ import time
 
 import numpy as np
 import rclpy
-from builtin_interfaces.msg import Duration
 from controller_manager_msgs.srv import SwitchController
 from duopal_interfaces.msg import ArmControllerState, CartesianGoal
 from geometry_msgs.msg import PoseArray, WrenchStamped
@@ -23,53 +22,13 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-JOINT_CTRL = 'arm_joint_impedance_controller'
-CART_CTRL = 'arm_cartesian_impedance_controller'
+from duopal_coordination.carry import (CART_CTRL, FINGER_CLOSE, FINGER_LENGTH, FINGER_OPEN,
+                                       GRASP_DEPTH, JOINT_CTRL, PREGRASP_OFFSET, duration)
+from duopal_coordination.geometry import mat_to_quat, quat_to_mat, transform
+
 Q_READY = [0.3, 0.2, -1.0, 1.2, 0.0, 0.6, 0.0]
-FINGER_OPEN = 0.04
-FINGER_CLOSE = 0.005
-PREGRASP_OFFSET = 0.10
-FINGER_LENGTH = 0.10
-GRASP_DEPTH = 0.04
 LIFT = 0.03
 PAYLOAD_MASS = 0.5
-
-
-def quat_to_mat(q):
-    x, y, z, w = q
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def mat_to_quat(m):
-    t = np.trace(m)
-    if t > 0:
-        s = 2.0 * math.sqrt(t + 1.0)
-        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
-    else:
-        i = int(np.argmax(np.diag(m)))
-        j, k = (i + 1) % 3, (i + 2) % 3
-        s = 2.0 * math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k])
-        q = [0.0] * 4
-        q[i] = 0.25 * s
-        q[j] = (m[j, i] + m[i, j]) / s
-        q[k] = (m[k, i] + m[i, k]) / s
-        q[3] = (m[k, j] - m[j, k]) / s
-    q = np.array(q)
-    return q / np.linalg.norm(q)
-
-
-def transform(p, q):
-    t = np.eye(4)
-    t[:3, :3] = quat_to_mat(q)
-    t[:3, 3] = p
-    return t
-
-
-def duration(sec):
-    return Duration(sec=int(sec), nanosec=int((sec % 1) * 1e9))
 
 
 class GraspTest(Node):
@@ -246,7 +205,7 @@ class GraspTest(Node):
     def tilt_deg(self):
         with self.lock:
             pn = list(self.panel)
-        z = quat_to_mat(pn[3:])[:, 2]
+        z = quat_to_mat(*pn[3:])[:, 2]
         return math.degrees(math.acos(min(1.0, abs(z[2]))))
 
     def summarize(self):
@@ -264,7 +223,7 @@ class GraspTest(Node):
             err = np.linalg.norm(a[:, 0:3] - a[:, 3:6], axis=1) * 100.0
             wr = a[:, 7:13]
             pn = a[:, 13:20]
-            tilt = [math.degrees(math.acos(min(1.0, abs(quat_to_mat(q)[2, 2]))))
+            tilt = [math.degrees(math.acos(min(1.0, abs(quat_to_mat(*q)[2, 2]))))
                     for q in pn[:, 3:] if not np.isnan(q).any()]
             summary[name] = {
                 'duration_s': round(t1 - t0, 2),
