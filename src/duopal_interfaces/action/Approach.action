@@ -1,0 +1,13 @@
+# Drive one robot from where it is to its slot at a station and bring the arm to the carry pose.
+string station
+---
+bool success
+string message
+# Slot error as seen by the robot's own marker detector.
+float64 slot_error_cm
+float64 slot_error_deg
+# Detection and evaluation details as JSON.
+string report
+---
+string phase
+float64 distance_remaining

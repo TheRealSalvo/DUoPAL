@@ -30,7 +30,6 @@ setup(
             'dual_carry_test = duopal_coordination.dual_carry_test:main',
             'formation_pose = duopal_coordination.formation_pose:main',
             'formation_cmd = duopal_coordination.formation_cmd:main',
-            'station_carry_test = duopal_coordination.station_carry_test:main',
         ],
     },
 )

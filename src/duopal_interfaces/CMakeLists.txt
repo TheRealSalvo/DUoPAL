@@ -17,6 +17,11 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/Yield.action"
   "action/KeepRight.action"
   "action/BackOff.action"
+  "action/Approach.action"
+  "action/Grasp.action"
+  "action/Transport.action"
+  "action/Place.action"
+  "msg/MissionState.msg"
   "srv/Detect.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )

@@ -1,0 +1,11 @@
+# Set the panel down on the stand, release it, back off and tuck the arms.
+string station
+---
+bool success
+string message
+# Panel against the stand from the leader's last marker detection and its wrist kinematics.
+float64 placement_error_cm
+float64 placement_error_deg
+string report
+---
+string phase

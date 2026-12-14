@@ -108,8 +108,8 @@ class Robot:
 
 
 class DualCarry(Node):
-    def __init__(self, args):
-        super().__init__('dual_carry_test', parameter_overrides=[
+    def __init__(self, args, name='dual_carry_test'):
+        super().__init__(name, parameter_overrides=[
             RosParameter('use_sim_time', RosParameter.Type.BOOL, True)])
         self.args = args
         self.phase = 'init'

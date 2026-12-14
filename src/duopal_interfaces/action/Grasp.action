@@ -1,0 +1,15 @@
+# Both robots grasp the panel at their slots and lift it to the carry height.
+string station
+---
+bool success
+string message
+# The panel is attached to the grippers: the step must not be repeated.
+bool holding
+# Per robot, leader first: true lateral error of the gripper against the edge (evaluation).
+float64[2] grasp_error_cm
+# Per robot, leader first: estimated payload; applied only if both are consistent.
+float64[2] payload_mass
+bool payload_applied
+string report
+---
+string phase

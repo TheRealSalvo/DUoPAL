@@ -1,0 +1,15 @@
+# Carry the held panel from one station to over the stand of another.
+string from_station
+string to_station
+---
+bool success
+string message
+# Panel against the target stand as seen by the leader, at the end of the last leg.
+float64 alignment_error_cm
+float64 alignment_error_deg
+string report
+---
+string phase
+float64 distance_remaining
+float64 f_int
+float64 tilt_deg
