@@ -14,7 +14,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker
@@ -48,16 +48,19 @@ class FragilityMonitor(Node):
                                  lambda m: setattr(self, 'panel', pose_matrix(m.poses[0])), 1)
         self.state_pub = self.create_publisher(PanelMonitorState, '/panel_monitor/state', 10)
         self.broken_pub = self.create_publisher(Bool, '/panel_monitor/broken', LATCHED)
+        self.reason_pub = self.create_publisher(String, '/panel_monitor/reason', LATCHED)
         self.marker_pub = self.create_publisher(Marker, '/panel_monitor/marker', 10)
         self.create_service(Trigger, '~/arm', self.on_arm)
         self.create_service(Trigger, '~/disarm', self.on_disarm)
         self.broken_pub.publish(Bool(data=False))
+        self.reason_pub.publish(String())
         self.create_timer(0.01, self.tick)
 
     def on_arm(self, request, response):
         self.armed, self.broken, self.reason = True, False, ''
         self.peak_f = self.peak_tilt = 0.0
         self.broken_pub.publish(Bool(data=False))
+        self.reason_pub.publish(String())
         response.success = True
         response.message = 'armed'
         return response
@@ -108,6 +111,7 @@ class FragilityMonitor(Node):
             if reasons and not self.broken:
                 self.broken, self.reason = True, ', '.join(reasons)
                 self.broken_pub.publish(Bool(data=True))
+                self.reason_pub.publish(String(data=self.reason))
                 self.get_logger().error(
                     f'panel broken at {stamp.nanoseconds * 1e-9:.3f} s: {self.reason}')
         msg = PanelMonitorState(

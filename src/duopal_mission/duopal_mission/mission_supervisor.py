@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import time
+import traceback
 
 import rclpy
 from action_msgs.msg import GoalStatus
@@ -24,7 +25,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Bool
+from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker
 
@@ -49,6 +50,8 @@ class Step:
 
     def __init__(self, supervisor, client, goal, name):
         self.name = name
+        self.report = name
+        self.saved = False
         self.phase = ''
         self.handle = None
         self.result = None
@@ -96,6 +99,8 @@ class Supervisor(Node):
         self.started = None
         self.start_requested = False
         self.broken = ''
+        self.reason = ''
+        self.panel_state = dict.fromkeys(ROBOTS)
         self.panel_seen = False
         self.steps = {}
         self.lock = threading.Lock()
@@ -109,7 +114,10 @@ class Supervisor(Node):
         self.state_pub = self.create_publisher(MissionState, '/mission/state', latched)
         self.marker_pub = self.create_publisher(Marker, '/mission/marker', latched)
         self.create_service(Trigger, '~/start', self.on_start)
-        self.create_subscription(Bool, '/panel_monitor/broken', self.on_broken, latched)
+        self.create_subscription(String, '/panel_monitor/reason', self.on_broken, latched)
+        for ns in ROBOTS:
+            self.create_subscription(String, f'/{ns}/panel/state',
+                                     lambda m, ns=ns: self.panel_state.__setitem__(ns, m.data), 10)
         self.create_subscription(PoseArray, '/glass_panel/pose',
                                  lambda m: setattr(self, 'panel_seen', True), 1)
         self.stop_pubs = [self.create_publisher(Twist, f'/{ns}/coop/cmd_vel', 10)
@@ -144,11 +152,13 @@ class Supervisor(Node):
     def publish_state(self):
         step = ', '.join(f'{s.name}: {s.phase}' if len(self.steps) > 1 else s.phase
                          for s in self.steps.values() if not s.done())
-        msg = MissionState(state=self.state, step=step, elapsed=self.elapsed(), message=self.text)
+        msg = MissionState(state=self.state, step=step, elapsed=self.elapsed(),
+                           message=self.reason or self.text)
         msg.header.stamp = self.get_clock().now().to_msg()
         self.state_pub.publish(msg)
         marker = Marker(ns='mission', type=Marker.TEXT_VIEW_FACING,
-                        text=f'{self.state}  {step}\n{msg.elapsed:.0f} s')
+                        text=f'{self.state}  {step}\n{msg.elapsed:.0f} s'
+                        + (f'\n{self.reason}' if self.reason else ''))
         marker.header.frame_id = 'map'
         marker.pose.position.y, marker.pose.position.z = 4.0, 2.0
         marker.scale.z = 0.45
@@ -165,8 +175,8 @@ class Supervisor(Node):
 
     def on_broken(self, msg):
         if msg.data and not self.broken:
-            self.broken = 'panel broken'
-            self.event('broken', 'the fragility monitor tripped')
+            self.broken = f'panel broken ({msg.data})'
+            self.event('broken', self.broken)
 
     # Waiting and services
 
@@ -310,16 +320,17 @@ class Supervisor(Node):
             for ns, step in list(self.steps.items()):
                 if ns in finished or ns in retry_at or not step.done():
                     continue
+                step.report = f'approach_{ns}_{attempts[ns]}'
+                self.save_report(step)
                 if step.succeeded():
                     finished.add(ns)
                     self.event('result', f'{ns}: in the slot, error '
                                f'{step.result.slot_error_cm:.2f} cm '
                                f'{step.result.slot_error_deg:.2f} deg')
-                    self.save_report(f'approach_{ns}_{attempts[ns]}', step.result)
                     continue
-                self.save_report(f'approach_{ns}_{attempts[ns]}', step.result)
+                self.check_cancelled(step)
                 if attempts[ns] >= ATTEMPTS:
-                    raise Failed(f'{ns}: approach failed twice: {step.message()}')
+                    raise Failed(f'approach of {ns} failed twice: {step.message()}')
                 attempts[ns] += 1
                 self.event('retry', f'{ns}: approach failed ({step.message()}), trying again')
                 retry_at[ns] = time.time() + RETRY_DELAY
@@ -329,9 +340,16 @@ class Supervisor(Node):
     def run_step(self, client, goal, name, attempt=1):
         self.steps = {name: Step(self, client, goal, name)}
         step = self.steps[name]
+        step.report = f'{name}_{attempt}'
         self.steps_done()
-        self.save_report(f'{name}_{attempt}', step.result)
+        self.save_report(step)
+        self.check_cancelled(step)
         return step
+
+    def check_cancelled(self, step):
+        """The supervisor cancels only in SAFE_STOP: any other cancel is the user's."""
+        if step.status == GoalStatus.STATUS_CANCELED:
+            raise Failed('cancelled by user')
 
     def do_grasp(self):
         self.traffic_mode('carrying')
@@ -341,8 +359,10 @@ class Supervisor(Node):
                 self.event('result', f'holding, payload {[round(m, 3) for m in step.result.payload_mass]} kg')
                 return
             holding = step.result is not None and step.result.holding
-            if holding or self.broken or attempt == ATTEMPTS:
+            if holding or self.broken:
                 raise Failed(f'grasp failed: {step.message()}')
+            if attempt == ATTEMPTS:
+                raise Failed(f'grasp failed twice: {step.message()}')
             self.event('retry', f'grasp failed ({step.message()}), trying again')
             time.sleep(RETRY_DELAY)
 
@@ -370,16 +390,28 @@ class Supervisor(Node):
                    f'{step.result.placement_error_deg:.2f} deg')
         self.traffic_mode('single')
 
-    def save_report(self, name, result):
+    def save_report(self, step, reason=''):
+        """The step's result; reason: why the mission stopped in this step."""
+        result = step.result
         if result is None:
             return
-        with open(os.path.join(self.out, f'{name}.json'), 'w') as f:
-            json.dump({'success': result.success, 'message': result.message,
-                       'report': json.loads(result.report or '{}')}, f, indent=1)
+        out = {'success': result.success, 'message': result.message,
+               'report': json.loads(result.report or '{}')}
+        if reason:
+            out.update(message=reason, server_message=result.message)
+        with open(os.path.join(self.out, f'{step.report}.json'), 'w') as f:
+            json.dump(out, f, indent=1)
 
     def safe_stop(self, reason):
         """Everything stops; a held panel stays in the grippers."""
         steps = self.steps
+        if 'panel broken' in reason and not self.broken:
+            # The server saw the break first; the monitor's reason is on its way.
+            end = time.time() + 2.0
+            while not self.broken and time.time() < end:
+                time.sleep(0.05)
+        reason = self.broken or reason
+        self.reason = reason
         self.state = 'SAFE_STOP'
         self.event('state', reason)
         for step in steps.values():
@@ -392,12 +424,27 @@ class Supervisor(Node):
         try:
             self.wait(lambda: all(s.done() for s in steps.values()), 120.0, 'the cancelled goals',
                       watch=False)
-            self.navigation(False)
-            self.formation(False)
-            self.detectors(set())
         except Failed as e:
             self.event('stop', str(e))
-        self.event('stopped', f'failed: {reason}')
+        for step in steps.values():
+            if step.done() and not step.succeeded():
+                self.save_report(step, reason)
+        # Each part on its own: a failure in one does not leave the others running.
+        for part in (self.restore_traffic, lambda: self.navigation(False),
+                     lambda: self.formation(False), lambda: self.detectors(set())):
+            try:
+                part()
+            except Exception as e:
+                self.event('stop', f'{type(e).__name__}: {e}')
+        self.event('stopped', reason)
+
+    def restore_traffic(self):
+        """Normal traffic rules again, unless the panel is still in a gripper."""
+        if 'attached' in self.panel_state.values():
+            self.event('stop', 'panel held: traffic mode stays carrying')
+            return
+        self.traffic_mode('single')
+        self.event('stop', 'traffic mode single')
 
     def run(self):
         try:
@@ -419,6 +466,9 @@ class Supervisor(Node):
                        f'{time.time() - wall:.0f} s real, RTF {total / (time.time() - wall):.3f}')
         except Failed as e:
             self.safe_stop(str(e))
+        except Exception as e:
+            self.get_logger().error(traceback.format_exc())
+            self.safe_stop(f'supervisor error: {type(e).__name__}: {e}')
 
 
 def main():

@@ -4,6 +4,7 @@ import json
 import math
 import threading
 import time
+import traceback
 
 import numpy as np
 import rclpy
@@ -111,15 +112,22 @@ class Mission:
                 handle.succeed()
             except Cancelled:
                 self.stop_goal()
-                result.message = 'cancelled'
+                reason = self.broken_reason()
+                result.message = f'panel broken ({reason})' if reason else 'cancelled'
                 handle.canceled()
             except Broken as e:
                 self.stop_goal()
-                result.message = f'panel broken: {e}'
+                result.message = f'panel broken ({e})'
                 handle.abort()
             except (RuntimeError, TransformException) as e:
                 self.stop_goal()
                 result.message = str(e)
+                handle.abort()
+            except Exception as e:
+                report['traceback'] = traceback.format_exc()
+                self.get_logger().error(report['traceback'])
+                self.stop_goal()
+                result.message = f'{type(e).__name__}: {e}'
                 handle.abort()
             result.report = json.dumps(report)
             self.log(f'result: success {result.success}, {result.message}')
@@ -131,8 +139,13 @@ class Mission:
         self.goal = None
         try:
             self.safe_stop()
-        except (RuntimeError, TransformException) as e:
-            self.get_logger().error(f'safe stop: {e}')
+        except Exception as e:
+            self.get_logger().error(f'safe stop: {type(e).__name__}: {e}')
+
+    def broken_reason(self):
+        """Why the panel broke, if the server has seen it break."""
+        info = getattr(self, 'break_info', None)
+        return info['reason'] if info else ''
 
     def feedback(self, action_type, **values):
         if self.goal is not None:
