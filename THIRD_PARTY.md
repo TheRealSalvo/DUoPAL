@@ -32,4 +32,4 @@ Each folder holds the upstream `LICENSE`.
 | Behaviour tree `navigate_to_pose_w_replanning_and_recovery`, extended with traffic rules | `nav2_bt_navigator` | 1.1.20 | Apache-2.0 | `src/duopal_bringup/behavior_trees/navigate_with_traffic.xml` |
 
 The course repositories `ros2_kdl_package` (`9f3128d`), `ros2_fra2mo` (`23069d6`) and `ros2_iiwa_description`
-(`a153568`) were read as style references; nothing was copied from them.
+(`a153568`) were used as style references,

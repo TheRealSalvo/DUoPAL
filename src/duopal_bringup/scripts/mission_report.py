@@ -141,7 +141,11 @@ def plot_fragility(data, start, states, limits, out):
             if ax is axes[0]:
                 ax.text((a + b) / 2, 1.02, name, transform=ax.get_xaxis_transform(),
                         ha='center', color=MUTED, fontsize=8)
-        ax.plot(t, values, color=BLUE, lw=1.2)
+        ax.plot(t, np.where(armed, values, np.nan), color=BLUE, lw=1.2, label='panel carried')
+        ax.plot(t, np.where(armed, np.nan, values), color='#b4b2ac', lw=1.0,
+                label='monitor disarmed: not a panel load')
+        if ax is axes[0]:
+            ax.legend(loc='upper left', frameon=False, fontsize=9, bbox_to_anchor=(0.0, 0.94))
         ax.axhline(limit, ls='--', color=INK, lw=1.2)
         ax.text(end, limit, f'limit {limit:g} {unit}', ha='right', va='bottom', color=INK,
                 fontsize=9)
@@ -179,6 +183,9 @@ LABELS = {'final_state': ('Final state', ''),
           'min_robot_clearance_m': ('Minimum robot-robot distance (footprints)', '>= {} m')}
 
 
+UNITS = {'peak_f_int_N': ' N', 'peak_tilt_deg': ' deg', 'min_robot_clearance_m': ' m'}
+
+
 def write_metrics(summary, times, out):
     rows = []
     for key, c in summary['criteria'].items():
@@ -188,7 +195,10 @@ def write_metrics(summary, times, out):
             limit = f'<= {limit["position_cm"]:g} cm / {limit["yaw_deg"]:g} deg'
         elif form:
             limit = form.format(f'{limit:g}')
-        rows.append({'criterion': label, 'value': text(c['value'], c['limit']),
+        value = text(c['value'], c['limit'])
+        if c['value'] is not None:
+            value += UNITS.get(key, '')
+        rows.append({'criterion': label, 'value': value,
                      'perceived': text(c['perceived'], None) if c.get('perceived') else '',
                      'limit': limit,
                      'result': {True: 'pass', False: 'FAIL', None: 'not evaluated'}[c['pass']]})
