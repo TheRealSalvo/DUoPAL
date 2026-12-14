@@ -103,7 +103,7 @@ controller_server:
       wz_max: 0.05
       vx_std: 0.05
       vy_std: 0.05
-      wz_std: 0.02
+      wz_std: 0.05
       temperature: 0.3
       gamma: 0.015
       prune_distance: 1.5
