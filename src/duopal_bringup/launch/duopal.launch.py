@@ -1,10 +1,12 @@
 """The whole mission: room world, both robots with Nav2 and traffic rules, perception, the formation
 stack, the action servers, the mission supervisor and RViz."""
 import os
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
+                            OpaqueFunction)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -16,6 +18,23 @@ from duopal_traffic.worlds import world_config
 
 TF = [('tf', '/tf'), ('tf_static', '/tf_static')]
 ROBOTS = ('tiago_1', 'tiago_2')
+# What the report and a replay in RViz need: no camera images or point clouds.
+BAG_TOPICS = [
+    '/clock', '/tf', '/tf_static', '/mission/state', '/mission/marker', '/glass_panel/pose',
+    '/glass_panel/marker', '/panel_monitor/state', '/panel_monitor/marker',
+    '/panel_monitor/broken', '/panel_monitor/reason', '/tiago_1/map', '/formation/plan',
+    '/formation/global_costmap/published_footprint',
+    *(f'/{ns}/{topic}' for ns in ROBOTS for topic in (
+        'robot_description', 'joint_states', 'ground_truth', 'scan_front_raw', 'scan_rear_raw',
+        'plan', 'perception/panel_markers', 'perception/station_markers'))]
+
+
+def recorder(share, path):
+    return ExecuteProcess(
+        cmd=['ros2', 'bag', 'record', '--use-sim-time', '-o', path,
+             '--qos-profile-overrides-path', os.path.join(share, 'config', 'bag_qos.yaml'),
+             *BAG_TOPICS],
+        output='screen')
 
 
 def _setup(context):
@@ -79,6 +98,9 @@ def _setup(context):
     rviz = Node(package='rviz2', executable='rviz2',
                 arguments=['-d', os.path.join(share, 'rviz', 'mission.rviz')],
                 parameters=[sim_time], condition=IfCondition(LaunchConfiguration('rviz')))
+    if lc('record_bag').lower() == 'true':
+        path = lc('bag_path') or os.path.join(lc('out'), time.strftime('bag_%Y%m%d_%H%M%S'))
+        nodes.append(recorder(share, os.path.expanduser(path)))
     return [sim, formation, *nodes, rviz]
 
 
@@ -97,6 +119,8 @@ def generate_launch_description():
             ('auto_start', 'true'),
             # Timeline and reports of the mission.
             ('out', '~/duopal_ws/log_run/mission'),
+            # Rosbag of the run; empty bag_path: a new folder in out.
+            ('record_bag', 'false'), ('bag_path', ''),
             # Test: failed panel detections of tiago_1.
             ('fail_panel_detection', '0'),
             # Limits of the mission verdict in summary.json; max_f_int [N] and max_tilt_deg are also

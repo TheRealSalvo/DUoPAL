@@ -10,6 +10,13 @@ PATTERNS=('ros2 launch' 'controller_manager/spawner' 'parameter_bridge'
 
 list() { pgrep -af "$1" | grep -v -e "pgrep" -e "stop_sim" || true; }
 
+# The bag recorder first and with SIGINT, so that it closes its bag.
+if [ -n "$(list 'ros2 bag record')" ]; then
+  echo "stopping the bag recorder"
+  pkill -INT -f 'ros2 bag record'
+  for _ in $(seq 60); do [ -z "$(list 'ros2 bag record')" ] && break; sleep 0.5; done
+fi
+
 for p in "${PATTERNS[@]}"; do
   found=$(list "$p")
   [ -z "$found" ] && continue

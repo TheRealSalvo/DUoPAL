@@ -1,0 +1,13 @@
+# Latched topics, for recording and for replaying the bag.
+/tf_static: &latched {history: keep_last, depth: 100, reliability: reliable, durability: transient_local}
+/tiago_1/robot_description: *latched
+/tiago_2/robot_description: *latched
+/tiago_1/map: *latched
+/panel_monitor/broken: *latched
+/panel_monitor/reason: *latched
+/mission/state: *latched
+/mission/marker: *latched
+/tiago_1/perception/panel_markers: *latched
+/tiago_1/perception/station_markers: *latched
+/tiago_2/perception/panel_markers: *latched
+/tiago_2/perception/station_markers: *latched
