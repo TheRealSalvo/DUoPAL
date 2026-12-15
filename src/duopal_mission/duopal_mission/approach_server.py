@@ -32,7 +32,9 @@ ARM_MOVE_S = 6.0
 CORRECTION_LIMITS = (0.05, math.radians(2.0))
 # Tighter at the pre-slot, so that the straight drive ends in the slot.
 PRE_LIMITS = (0.02, math.radians(1.0))
-# Distance to the pre-slot below which a repeated approach does not navigate again.
+# Distance below which a repeated approach counts as being at the slot (it backs out) and as
+# being at the pre-slot (it does not navigate again).
+AT_SLOT = 0.15
 AT_PRE_SLOT = 0.15
 
 
@@ -192,7 +194,7 @@ class ApproachServer(SimWaits, Mission, Node):
         self.wait_for(lambda: self.buffer.can_transform('map', f'{self.ns}/base_footprint',
                                                         rclpy.time.Time()), 60.0, 'localization')
         here = self.map_pose()
-        if math.dist(here[:2], at_slot[:2]) < AT_PRE_SLOT:
+        if math.dist(here[:2], at_slot[:2]) < AT_SLOT:
             self.phase('leave_slot')
             self.move_bases({self.ns: self.straight(self.robot, -PRE_SLOT)}, 30.0)
             here = self.map_pose()

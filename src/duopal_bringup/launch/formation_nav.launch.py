@@ -3,6 +3,7 @@
 Its pose and command nodes (formation_pose, formation_cmd) are started by the including launch.
 """
 import os
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -28,7 +29,7 @@ def generate_launch_description():
     with open(os.path.join(get_package_share_directory('duopal_bringup'), 'config',
                            'formation_nav2.yaml')) as f:
         config = yaml.safe_load(f)
-    params = '/tmp/formation_nav2.yaml'
+    params = os.path.join(tempfile.mkdtemp(prefix='duopal_'), 'formation_nav2.yaml')
     with open(params, 'w') as f:
         yaml.safe_dump({'formation': config}, f)
     nodes = [Node(package=package, executable=name, name=name, namespace='formation',

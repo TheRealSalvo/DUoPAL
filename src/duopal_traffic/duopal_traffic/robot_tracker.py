@@ -10,6 +10,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
 from scipy.ndimage import distance_transform_edt
@@ -111,9 +112,14 @@ class Track:
         return math.hypot(*self.x[2:])
 
 
+# Scans kept until they can be processed.
+PENDING_LIMIT = 100
+
+
 class RobotTracker(Node):
     def __init__(self):
-        super().__init__('robot_tracker')
+        super().__init__('robot_tracker', parameter_overrides=[
+            Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         param = lambda name, value: self.declare_parameter(name, value).value
         self.ns = self.get_namespace().strip('/')
         self.margin = param('map_margin', 0.15)
@@ -137,9 +143,14 @@ class RobotTracker(Node):
         self.create_subscription(OccupancyGrid, 'map', self.on_map, LATCHED)
         for name in ('front', 'rear'):
             self.create_subscription(LaserScan, f'scan_{name}_raw',
-                                     lambda m, name=name: self.pending.append((name, m)),
+                                     lambda m, name=name: self.keep(name, m),
                                      qos_profile_sensor_data)
         self.create_timer(0.02, self.process)
+
+    def keep(self, name, scan):
+        self.pending.append((name, scan))
+        # Bounded while there is no map to process them against.
+        del self.pending[:-PENDING_LIMIT]
 
     def on_map(self, msg):
         grid = np.array(msg.data, np.int8).reshape(msg.info.height, msg.info.width)

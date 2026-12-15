@@ -1,6 +1,7 @@
 """Common part of the demo launches: simulation, RViz and one arm marker per robot."""
 import math
 import os
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -26,7 +27,7 @@ def rviz_config(names):
     manager = config['Visualization Manager']
     manager['Displays'] = [d for d in manager['Displays']
                            if d['Class'] != 'rviz_common/Group' or d['Name'] in names]
-    path = f'/tmp/duopal_{len(names)}.rviz'
+    path = os.path.join(tempfile.mkdtemp(prefix='duopal_'), f'duopal_{len(names)}.rviz')
     with open(path, 'w') as f:
         yaml.safe_dump(config, f, sort_keys=False)
     return path

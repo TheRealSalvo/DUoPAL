@@ -2,6 +2,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 import xacro
@@ -187,7 +188,7 @@ def main():
     p.add_argument('--arm-cmd', default='position')
     args = p.parse_args()
     urdf = render_tiago(args.ns, args.base, args.arm_cmd)
-    tmp = f'/tmp/render_{args.ns}.urdf'
+    tmp = os.path.join(tempfile.mkdtemp(prefix='duopal_'), f'render_{args.ns}.urdf')
     with open(tmp, 'w') as f:
         f.write(urdf)
     res = subprocess.run(['ign', 'sdf', '-p', tmp], capture_output=True, text=True)

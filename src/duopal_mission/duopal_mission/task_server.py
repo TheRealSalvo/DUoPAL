@@ -194,7 +194,9 @@ class TaskServer(DualCarry, Mission):
             if controller != CART_CTRL:
                 continue
             q = robot.state[CART_CTRL].ee_pose_ref.orientation
-            back = robot.ref() - np.array([PREGRASP_OFFSET + GRASP_DEPTH, 0.0, 0.0])
+            # The grasp sets the approach axis; before that it is the torso x axis.
+            axis = getattr(robot, 'axis', np.array([1.0, 0.0, 0.0]))
+            back = robot.ref() - (PREGRASP_OFFSET + GRASP_DEPTH) * axis
             self.cart_goal(robot, back, [q.x, q.y, q.z, q.w], 3.0)
         self.sleep(4.0)
         for robot, controller in zip(self.robots, active):

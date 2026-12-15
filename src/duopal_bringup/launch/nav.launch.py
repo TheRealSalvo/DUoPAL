@@ -1,5 +1,6 @@
 """Namespaced Nav2 with AMCL for one robot; the initial pose is in the map (= world) frame."""
 import os
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -53,7 +54,7 @@ def _setup(context):
     mppi = params['controller_server']['ros__parameters']['FollowPath']
     mppi['visualize'] = lc('visualize').lower() == 'true'
     mppi['TrajectoryVisualizer'] = {'trajectory_step': 50, 'time_step': 4}
-    path = f'/tmp/{ns}_nav2.yaml'
+    path = os.path.join(tempfile.mkdtemp(prefix='duopal_'), f'{ns}_nav2.yaml')
     with open(path, 'w') as f:
         yaml.safe_dump({ns: params}, f)
 

@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -88,7 +89,7 @@ def controller_files(ns, names, base_type, rate):
             params['sensor_name'] = f'{ns}_{params["sensor_name"]}'
         if rate and name in THROTTLED:
             params['update_rate'] = rate
-        path = f'/tmp/{ns}_{name}.yaml'
+        path = os.path.join(tempfile.mkdtemp(prefix='duopal_'), f'{ns}_{name}.yaml')
         with open(path, 'w') as f:
             yaml.safe_dump(data, f)
         files[name] = path
@@ -111,7 +112,7 @@ def _setup(context, *args, **kwargs):
     else:
         urdf = render_tiago(ns, base_type=base_type, detachable=detachable)
     names = controllers(arm_cmd)
-    bridge_file = f'/tmp/{ns}_bridge.yaml'
+    bridge_file = os.path.join(tempfile.mkdtemp(prefix='duopal_'), f'{ns}_bridge.yaml')
     with open(bridge_file, 'w') as f:
         yaml.safe_dump(bridge_entries(ns, base_type, camera,
                                       lc('camera_on_demand').lower() == 'true')
