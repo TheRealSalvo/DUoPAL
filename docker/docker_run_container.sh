@@ -66,15 +66,15 @@ else
 		echo "The folder name is:" $fold_name
 
 	else
-		img_name=$1
-		cont_name=$2
-		fold_name=${3:-duopal_ws}
+		img_name="$1"
+		cont_name="$2"
+		fold_name="${3:-duopal_ws}"
 	fi
 
-	if [ ! -d /home/$USER/$fold_name ]
+	if [ ! -d "/home/$USER/$fold_name" ]
 	then
 		echo "[WARNING] devel folder doesn't exists, creating a new one"
-		mkdir -p /home/$USER/$fold_name
+		mkdir -p "/home/$USER/$fold_name"
 	fi
 
 	if [[ $DETACH == "1" ]]
@@ -85,7 +85,7 @@ else
 	fi
 
 	xhost +local:root
-	docker run --privileged --rm $run_mode --name=$cont_name --net=host --ipc=host --env="DISPLAY=$DISPLAY" --volume="/tmp/.X11-unix:/tmp/.X11-unix:ro" --volume=/home/$USER/$fold_name:/home/user/duopal_ws $img_name
+	docker run --privileged --rm $run_mode --name="$cont_name" --net=host --ipc=host --env="DISPLAY=$DISPLAY" --volume="/tmp/.X11-unix:/tmp/.X11-unix:ro" --volume="/home/$USER/$fold_name:/home/user/duopal_ws" "$img_name"
 	if [[ $DETACH != "1" ]]
 	then
 		xhost -local:root

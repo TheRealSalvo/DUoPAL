@@ -33,9 +33,9 @@ else
 	found=0
 	for c in $(docker container ls -a --format '{{.Names}}')
 		do
-			if [ $1 == $c ]
+			if [ "$1" == "$c" ]
 			then
-				container_name=$1
+				container_name="$1"
 				found=1
 			fi
 	done
@@ -51,10 +51,10 @@ echo "Connecting to the container: " $container_name
 
 xhost +local:root
 
-if [ "$( docker container inspect -f '{{.State.Running}}' $container_name )" == "false" ];
+if [ "$( docker container inspect -f '{{.State.Running}}' "$container_name" )" == "false" ];
 then
 	echo "start the container: " $container_name
-	docker container start $container_name
+	docker container start "$container_name"
 fi
 
-docker container exec -it $container_name bash
+docker container exec -it "$container_name" bash
