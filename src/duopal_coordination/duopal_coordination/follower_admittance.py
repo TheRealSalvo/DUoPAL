@@ -13,7 +13,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from duopal_coordination.geometry import tf_matrix
 
-DEFAULTS = {'gain_x': 0.03, 'gain_y': 0.15, 'gain_angular': 0.6, 'deadband_force': 0.5,
+DEFAULTS = {'gain_x': 0.03, 'gain_y': 0.15, 'gain_angular': 0.42, 'deadband_force': 0.5,
             'deadband_torque': 0.1, 'filter_tau': 0.1, 'max_linear': 0.3, 'max_angular': 0.5}
 
 
