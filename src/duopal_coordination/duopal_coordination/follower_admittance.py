@@ -38,11 +38,9 @@ class FollowerAdmittance(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.pub = self.create_publisher(Twist, 'coop/cmd_vel', 10)
         self.input_pub = self.create_publisher(WrenchStamped, '~/input', 10)
-        self.create_subscription(WrenchStamped, 'ft/wrench_compensated',
-                                 lambda m: setattr(self, 'wrench', m), 1)
+        self.create_subscription(WrenchStamped, 'ft/wrench_compensated', self.on_wrench, 10)
         self.create_service(Trigger, '~/zero', self.on_zero)
         self.create_service(SetBool, '~/enable', self.on_enable)
-        self.create_timer(0.01, self.tick)
 
     def planar(self):
         """(fx, fy, tz) in the base frame."""
@@ -65,30 +63,30 @@ class FollowerAdmittance(Node):
     def on_enable(self, request, response):
         self.enabled = request.data
         self.filtered = np.zeros(3)
+        self.last_t = None
         if not self.enabled:
             self.pub.publish(Twist())
         response.success = True
         response.message = 'enabled' if self.enabled else 'disabled'
         return response
 
-    def tick(self):
-        if self.wrench is None:
-            return
+    def on_wrench(self, msg):
+        self.wrench = msg
         try:
             value = self.planar()
         except TransformException:
             return
         self.samples.append(value)
-        now = self.get_clock().now().nanoseconds * 1e-9
+        now = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
         dt = 0.0 if self.last_t is None else max(now - self.last_t, 0.0)
         self.last_t = now
         p = {name: self.get_parameter(name).value for name in DEFAULTS}
         self.filtered += dt / (p['filter_tau'] + dt) * (value - self.offset - self.filtered)
-        msg = WrenchStamped()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = self.base
-        msg.wrench.force.x, msg.wrench.force.y, msg.wrench.torque.z = map(float, self.filtered)
-        self.input_pub.publish(msg)
+        out = WrenchStamped()
+        out.header.stamp = msg.header.stamp
+        out.header.frame_id = self.base
+        out.wrench.force.x, out.wrench.force.y, out.wrench.torque.z = map(float, self.filtered)
+        self.input_pub.publish(out)
         if not self.enabled:
             return
         limit = lambda v, m: max(-m, min(m, v))
