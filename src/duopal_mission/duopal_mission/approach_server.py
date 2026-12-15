@@ -29,7 +29,7 @@ from duopal_traffic.worlds import world_config
 
 ARM_MOVE_S = 6.0
 # Slot errors above which the robot corrects (#69).
-CORRECTION_LIMITS = (0.05, math.radians(2.0))
+CORRECTION_LIMITS = (0.02, math.radians(2.0))
 # Tighter at the pre-slot, so that the straight drive ends in the slot.
 PRE_LIMITS = (0.02, math.radians(1.0))
 # Distance below which a repeated approach counts as being at the slot (it backs out) and as
